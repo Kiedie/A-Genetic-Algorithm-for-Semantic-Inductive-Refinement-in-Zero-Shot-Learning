@@ -98,15 +98,7 @@ The script supports numerous configuration options via command line arguments, o
 
 ## Expected Data Structure
 
-The script expects data to be organized in a specific structure not included in the repository:
-
-```
-./data/
-└── {dataset}/
-    ├── att_splits.mat      # Contains attribute data and train/test splits
-    ├── features.mat        # Visual features extracted from images
-    └── res101.mat          # (Alternative feature file depending on dataset)
-```
+**TO DO**
 
 ### Data Components
 
