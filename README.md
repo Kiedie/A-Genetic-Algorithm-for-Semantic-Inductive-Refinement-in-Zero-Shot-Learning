@@ -1,4 +1,4 @@
-# IGPL: Interpretable Genetic Programming for Zero-Shot Learning
+# GAZeLa2
 
 ## GA-DEAP: Genetic Algorithm for Feature Selection in Zero-Shot Learning
 
