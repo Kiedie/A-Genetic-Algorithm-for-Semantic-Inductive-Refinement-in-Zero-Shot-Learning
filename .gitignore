@@ -26,6 +26,7 @@ nosetests.xml
 coverage.xml
 
 # VSCode
+/.vscode/
 .vscode/*
 !.vscode/settings.json
 !.vscode/tasks.json
