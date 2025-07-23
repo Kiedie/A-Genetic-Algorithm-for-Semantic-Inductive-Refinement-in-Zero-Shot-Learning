@@ -9,12 +9,13 @@ class SAEvaluator:
     The fitness is the ZSL accuracy of an SAE model trained on a subset of semantic features.
     Maintains separate SAE instances for each fold (or single fold in non-CV mode).
     """
-    def __init__(self, folds, all_attributes, max_features=None, error_score=float('nan'), use_cache=True):
+    def __init__(self, folds, all_attributes, max_features=None, error_score=float('nan'), use_cache=True, awa=False):
         self.folds = folds
         self.all_attributes = all_attributes
         self.error_score = error_score
         self.use_cache = use_cache
         self.max_features = max_features
+        self.awa = awa
         
         # Create one SAE model per fold
         self.sae_models = [SAE() for _ in range(len(folds))]
@@ -54,7 +55,8 @@ class SAEvaluator:
                     attributes=selected_all_attributes,
                     eval_features=val_dataset.features,
                     eval_classes=val_dataset.classes,
-                    eval_labels=val_dataset.labels
+                    eval_labels=val_dataset.labels,
+                    awa=self.awa
                 )
                 fold_accuracies.append(acc)
             
