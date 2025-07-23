@@ -65,6 +65,7 @@ def parse_args():
     parser.add_argument('--boundary', action='store_true', help='Use boundary-based evaluation')
     parser.add_argument('--epsilon', type=float, default=3.0, help='Epsilon for boundary calculation')
     parser.add_argument('--hitk', type=int, default=1, help='Top-k accuracy to compute')
+    parser.add_argument('--awa', action='store_true', default=False, help='Use AWA dataset normalization')
     parser.add_argument('--progress', action='store_true', help='Track progress across generations to detect overfitting')
     parser.add_argument('--periodicity', type=int, default=10, help='Evaluate every N generations when using --progress')
     return parser.parse_args()
@@ -80,7 +81,8 @@ def evaluate_model(model, selected_all_attributes, test_seen_dataset, test_unsee
         eval_labels=test_seen_dataset.labels,
         boundary=args.boundary,
         epsilon=args.epsilon,
-        hitk=args.hitk
+        hitk=args.hitk,
+        awa=args.awa
     )
     
     # Evaluate on test_unseen
@@ -92,7 +94,8 @@ def evaluate_model(model, selected_all_attributes, test_seen_dataset, test_unsee
         eval_labels=test_unseen_dataset.labels,
         boundary=args.boundary,
         epsilon=args.epsilon,
-        hitk=args.hitk
+        hitk=args.hitk,
+        awa=args.awa
     )
     
     # Calculate harmonic mean
@@ -147,6 +150,9 @@ def main():
     
     data_args = Args(config)
     
+    # Auto-detect AWA2 dataset and set awa parameter accordingly
+    args.awa = True if data_args.dataset == "AWA2" else False
+    
     # Load dataset
     if verbose:
         print(f"Loading dataset {config['dataset']}")
@@ -155,6 +161,13 @@ def main():
     train_dataset, test_seen_dataset, test_unseen_dataset, attribute = get_data(
         path_data, data_args, trainval=True, preprocessing=config["preprocessing"]
     )
+    
+    if args.awa:
+        from models.sae import normalize_feature
+        train_dataset.features = normalize_feature(train_dataset.features)
+        if verbose:
+            print("AWA2 dataset: Applied normalize_feature to train_dataset.features")
+    
     
     if args.progress:
         # Track progress across generations
