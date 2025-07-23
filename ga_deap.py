@@ -59,6 +59,7 @@ if __name__ == '__main__':
     # Dataset parameters
     data_group = parser.add_argument_group('Dataset Parameters')
     data_group.add_argument('--dataset', type=str, default='CUB', help='Dataset name (default: CUB)')
+    data_group.add_argument('--awa', action='store_true', default=False,help='Use AWA dataset normalization')
     data_group.add_argument('--preprocessing', action='store_true', help='Apply preprocessing to features')
     data_group.add_argument('--orig-attribute', action='store_true', default=False, help='Use original attributes')
     data_group.add_argument('--scaler-str', type=str, default='StandardScaler', help='Scaler to use (default: StandardScaler)')
@@ -164,10 +165,19 @@ if __name__ == '__main__':
     random.seed(args.seed)
     np.random.seed(args.seed)
     
-    
+    # Auto-detect AWA2 dataset and set awa parameter accordingly
+    args.awa = True if args.dataset == "AWA2" else False
+
     # --- Data Loading ---
     path_data = pathlib.Path(f"data/{args.dataset}")
     trainval_dataset, test_seen_dataset, test_unseen_dataset, attribute = get_data(path_data, args, trainval=True, preprocessing=args.preprocessing)
+    
+    # Apply normalize_feature for AWA2 dataset
+    if args.awa:
+        from models.sae import normalize_feature
+        trainval_dataset.features = normalize_feature(trainval_dataset.features)
+        if args.verbose:
+            print("AWA2 dataset: Applied normalize_feature to trainval_dataset.features")
     
     # --- Create Log Directory ---
     log_dir = create_log_directory(args.log_path, args.continue_from)
@@ -195,11 +205,31 @@ if __name__ == '__main__':
             preprocessing=args.preprocessing
         ))
         
+        # Apply normalize_feature for AWA2 dataset to each fold
+        if args.awa:
+            from models.sae import normalize_feature
+            normalized_folds = []
+            for i, (train_fold, val_fold) in enumerate(folds):
+                train_fold.features = normalize_feature(train_fold.features)
+                #val_fold.features = normalize_feature(val_fold.features)
+                normalized_folds.append((train_fold, val_fold))
+            folds = normalized_folds
+            if args.verbose:
+                print(f"AWA2 dataset: Applied normalize_feature to all {len(folds)} CV folds")
+        
         if args.verbose:
             print(f"Using {args.n_splits}-fold cross-validation")
     else:
         # Use separate train and validation sets - create a single "fold"
         train_dataset, val_dataset, _, _, attribute = get_data(path_data, args, trainval=False, preprocessing=args.preprocessing)
+        
+        # Apply normalize_feature for AWA2 dataset to train and validation datasets
+        if args.awa:
+            from models.sae import normalize_feature
+            train_dataset.features = normalize_feature(train_dataset.features)
+            #val_dataset.features = normalize_feature(val_dataset.features)
+            if args.verbose:
+                print("AWA2 dataset: Applied normalize_feature to train_dataset.features and val_dataset.features")
         
         # Create a list with a single fold (train_dataset, val_dataset)
         folds = [(train_dataset, val_dataset)]
@@ -213,7 +243,8 @@ if __name__ == '__main__':
         all_attributes=attribute,
         max_features=args.max_features,
         error_score=args.error_score,
-        use_cache=args.use_cache
+        use_cache=args.use_cache,
+        awa=args.awa
     )
     
     test_evaluator = None
@@ -227,7 +258,8 @@ if __name__ == '__main__':
             eval_frequency=args.test_frequency,
             boundary=args.boundary,
             epsilon=args.epsilon,
-            hitk=args.hitk
+            hitk=args.hitk,
+            awa=args.awa
         )
 
     # --- Toolbox Setup ---
