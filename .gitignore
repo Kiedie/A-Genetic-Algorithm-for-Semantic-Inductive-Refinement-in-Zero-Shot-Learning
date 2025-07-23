@@ -53,4 +53,4 @@ Thumbs.db
 
 # Environments
 envs/
-run_ga_experiments.sh
+*.sh

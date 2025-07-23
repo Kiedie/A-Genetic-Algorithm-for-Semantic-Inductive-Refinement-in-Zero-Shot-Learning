@@ -1,4 +1,4 @@
-condanumpy
+numpy
 scipy
 scikit-learn
 deap
