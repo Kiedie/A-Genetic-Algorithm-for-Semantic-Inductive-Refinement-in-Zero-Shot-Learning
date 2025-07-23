@@ -126,7 +126,7 @@ def aug_semantic_space(eval_classes: np.ndarray, attributes: np.ndarray,
 
 def evaluate(model, attributes: np.ndarray, eval_features: np.ndarray,
             eval_classes: np.ndarray, eval_labels: np.ndarray,
-            boundary: bool = False, epsilon: float = 3, hitk: int = 1) -> Tuple[float, np.ndarray]:
+            boundary: bool = False, epsilon: float = 3, hitk: int = 1, awa: bool = False) -> Tuple[float, np.ndarray]:
     """
     Evaluate a SAE model on test data.
     
@@ -170,13 +170,13 @@ def evaluate(model, attributes: np.ndarray, eval_features: np.ndarray,
         )
     else:
         return evaluate_standard(
-            semantic_predicted, gt_ss, eval_classes, eval_labels, hitk
+            semantic_predicted, gt_ss, eval_classes, eval_labels, hitk, awa
         )
 
 
 def evaluate_standard(semantic_predicted: np.ndarray, semantic_gt: np.ndarray,
                      eval_classes: np.ndarray, eval_labels: np.ndarray,
-                     hitk: int = 1) -> Tuple[float, np.ndarray]:
+                     hitk: int = 1, awa: bool = False) -> Tuple[float, np.ndarray]:
     """
     Standard evaluation using cosine distance.
     
@@ -200,7 +200,10 @@ def evaluate_standard(semantic_predicted: np.ndarray, semantic_gt: np.ndarray,
     predictions : np.ndarray
         Top-k predictions for each test sample
     """
-    distances = cosine_distance(semantic_predicted, semantic_gt)
+    if awa:
+        distances = cosine_distance(semantic_predicted, normalize_feature(semantic_gt.transpose()).transpose())
+    else:
+        distances = cosine_distance(semantic_predicted, semantic_gt)
     
     # Get top-k predictions
     y_hit_k = np.zeros((distances.shape[0], hitk))
