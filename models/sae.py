@@ -41,7 +41,7 @@ class SAE(BaseEstimator, TransformerMixin):
     def _compute_w(self, X: np.ndarray, S: np.ndarray) -> np.ndarray:
         """Compute projection matrix using Sylvester equation."""
         if not np.array_equal(X, self.X):
-            # warn miss
+            # Note: Input features changed, recomputing projection matrix
             warnings.warn("SAE: Input features have changed. Recomputing projection matrix.")
             self.X = X.copy()
             self.X_T = self.X.T

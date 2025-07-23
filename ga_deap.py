@@ -60,12 +60,13 @@ if __name__ == '__main__':
     data_group = parser.add_argument_group('Dataset Parameters')
     data_group.add_argument('--dataset', type=str, default='CUB', help='Dataset name (default: CUB)')
     data_group.add_argument('--preprocessing', action='store_true', help='Apply preprocessing to features')
-    data_group.add_argument('--orig-attribute', action='store_true', help='Use original attributes')
+    data_group.add_argument('--orig-attribute', action='store_true', default=False, help='Use original attributes')
     data_group.add_argument('--scaler-str', type=str, default='StandardScaler', help='Scaler to use (default: StandardScaler)')
     
     # GA parameters
     ga_group = parser.add_argument_group('Genetic Algorithm Parameters')
     ga_group.add_argument('--population-size', type=int, default=50, help='Population size (default: 50)')
+    ga_group.add_argument('--all-1', action='store_true', default=False, help='Use all features in initial population')
     ga_group.add_argument('--generations', type=int, default=100, help='Number of generations (default: 100)')
     ga_group.add_argument('--crossover-probability', type=float, default=0.2, help='Crossover probability (default: 0.2)')
     ga_group.add_argument('--mutation-probability', type=float, default=0.8, help='Mutation probability (default: 0.8)')
@@ -169,7 +170,7 @@ if __name__ == '__main__':
     trainval_dataset, test_seen_dataset, test_unseen_dataset, attribute = get_data(path_data, args, trainval=True, preprocessing=args.preprocessing)
     
     # --- Create Log Directory ---
-    log_dir = create_log_directory(args.continue_from)
+    log_dir = create_log_directory(args.log_path, args.continue_from)
     if args.verbose:
         print(f"Logging GA run to {log_dir}")
     
@@ -264,6 +265,18 @@ if __name__ == '__main__':
         # Create a new population
         pop = toolbox.population(n=args.population_size)
     
+    # Add an individual with all attributes activated (only for new populations)
+    if args.all_1 and not previous_population and len(pop) > 0:
+        # Create individual with all attributes set to 1
+        all_attributes_individual = creator.Individual([1] * num_attributes)
+        # Replace the first individual in the population
+        pop[0] = all_attributes_individual
+        # Invalidate fitness so it gets evaluated
+        del pop[0].fitness.values
+        if args.verbose:
+            print(f"Added individual with all {num_attributes} attributes activated to population")
+
+
     # To store the best individuals
     hof = tools.HallOfFame(args.keep_top_k)
     

@@ -50,3 +50,6 @@ Thumbs.db
 
 # Jupyter Notebooks
 .ipynb_checkpoints
+
+# Environments
+envs/
