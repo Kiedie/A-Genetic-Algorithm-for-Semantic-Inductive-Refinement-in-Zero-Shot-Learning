@@ -10,7 +10,7 @@ class TestEvaluator:
     Uses an independent SAE instance to avoid contamination.
     """
     def __init__(self, train_dataset, test_seen_dataset, test_unseen_dataset, all_attributes, 
-                 eval_frequency=10, boundary=False, epsilon=3.0, hitk=1, use_cache=True):
+                 eval_frequency=10, boundary=False, epsilon=3.0, hitk=1, use_cache=True, awa=False):
         self.train_dataset = train_dataset
         self.test_seen_dataset = test_seen_dataset
         self.test_unseen_dataset = test_unseen_dataset
@@ -20,6 +20,7 @@ class TestEvaluator:
         self.epsilon = epsilon
         self.hitk = hitk
         self.use_cache = use_cache
+        self.awa = awa
         
         # Create an independent SAE model for test evaluation
         self.model = SAE()
@@ -69,7 +70,8 @@ class TestEvaluator:
             eval_labels=self.test_seen_dataset.labels,
             boundary=self.boundary,
             epsilon=self.epsilon,
-            hitk=self.hitk
+            hitk=self.hitk,
+            awa=self.awa
         )
         
         # Evaluate on test_unseen
@@ -81,7 +83,8 @@ class TestEvaluator:
             eval_labels=self.test_unseen_dataset.labels,
             boundary=self.boundary,
             epsilon=self.epsilon,
-            hitk=self.hitk
+            hitk=self.hitk,
+            awa=self.awa
         )
         
         # Calculate harmonic mean
