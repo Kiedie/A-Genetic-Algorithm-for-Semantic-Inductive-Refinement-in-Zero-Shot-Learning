@@ -60,7 +60,7 @@ def get_best_individual_from_generation(gen_file: pathlib.Path) -> np.ndarray:
 
 def parse_args():
     parser = argparse.ArgumentParser(description='Evaluate SAE model with selected features')
-    parser.add_argument('log_path', type=str, help='Path to the log directory from ga_deap.py')
+    parser.add_argument('--log_path', type=str, help='Path to the log directory from ga_deap.py')
     parser.add_argument('--verbose', action='store_true', default=True, help='Print verbose output')
     parser.add_argument('--boundary', action='store_true', help='Use boundary-based evaluation')
     parser.add_argument('--epsilon', type=float, default=3.0, help='Epsilon for boundary calculation')
@@ -157,7 +157,7 @@ def main():
     if verbose:
         print(f"Loading dataset {config['dataset']}")
     
-    path_data = pathlib.Path(f"data/{config['dataset']}")
+    path_data = pathlib.Path(f"../ZSL-preprocessing/data/{config['dataset']}")
     train_dataset, test_seen_dataset, test_unseen_dataset, attribute = get_data(
         path_data, data_args, trainval=True, preprocessing=config["preprocessing"]
     )
