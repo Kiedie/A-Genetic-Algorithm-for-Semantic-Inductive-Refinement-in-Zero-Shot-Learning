@@ -47,6 +47,7 @@ def save_config(log_dir, args, dataset_info):
             "elitism": args["elitism"],
             "max_features": args["max_features"],
             "algorithm": args["algorithm"],
+            "all_1": args["all_1"],
             "n_jobs": args["n_jobs"]
         },
         "dataset_info": dataset_info
