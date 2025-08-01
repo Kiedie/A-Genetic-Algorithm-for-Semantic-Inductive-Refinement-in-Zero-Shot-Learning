@@ -881,7 +881,6 @@ def get_population_stats(population):
 
 
 # --- NIVEL 1: DIVERSIDAD ENTRE MEJORES INDIVIDUOS DE DIFERENTES EJECUCIONES ---
-
 def analyze_best_individuals_diversity(convergence_data, verbose = True):
     """
     Nivel 1: Analizar diversidad entre los mejores individuos de diferentes ejecuciones
@@ -1009,7 +1008,6 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
         return
     
     # Create plots directory
-    plots_dir = CONVERGENCE_DIR / "plots" / "diversity"
     plots_dir.mkdir(parents=True, exist_ok=True)
     
     fig, axes = plt.subplots(2, 2, figsize=(16, 12))
@@ -1192,7 +1190,449 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
         print(f"   ✅ Summary metrics: {summary_path}")
         
         print(f"✅ All diversity plots saved successfully!")
+ 
     
+# --- NIVEL 2: DIVERSIDAD DENTRO DE ÚLTIMA GENERACIÓN DE CADA EJECUCIÓN
+def analyze_final_generation_diversity(convergence_data, 
+                                       dataset, 
+                                       base_dir='logs', 
+                                       algorithm="eaMuPlusLambda",
+                                       verbose=True):
+    """
+    Nivel 2: Analizar diversidad dentro de la última generación (gen_300) de cada ejecución
+    
+    Args:
+        convergence_data: Datos de convergencia
+        dataset: Nombre del dataset
+        base_dir: Directorio base
+        algorithm: Algoritmo usado
+        
+    Returns:
+        dict: Resultados del análisis de diversidad por generación final
+    """
+    if verbose:
+        print("NIVEL 2: Analizando diversidad en generaciones finales...")
+    
+    if convergence_data is None:
+        print("❌ No hay datos de convergencia disponibles")
+        return None
+
+    convergence_dir = Path(base_dir) / dataset / "convergence" / algorithm
+    ga_run_dirs = sorted(list(convergence_dir.glob("ga_run_*")))
+    
+    if verbose:
+        print(f"  - Analizando última generación (gen_300) de {len(ga_run_dirs)} ejecuciones")
+    
+    run_diversities = []
+    run_stats = []
+    successful_analyses = 0
+    
+    for i, run_dir in enumerate(ga_run_dirs, 1):
+        
+        if verbose:
+            print(f"  [{i:2d}] {run_dir.name}...", end=" ")
+        
+        # Cargar población de la última generación (gen_300)
+        final_population = load_generation_population(run_dir, 299)
+        
+        if final_population is None:
+            print("❌ Sin gen_300.json")
+            continue
+        
+        if len(final_population) < 2:
+            print("❌ Población muy pequeña")
+            continue
+        
+        # Calcular diversidad de esta población
+        diversity = calculate_jaccard_diversity(final_population)
+        run_diversities.append(diversity)
+        
+        # Obtener estadísticas de la población
+        pop_stats = get_population_stats(final_population)
+        pop_stats['run_index'] = i - 1
+        pop_stats['diversity'] = diversity
+        run_stats.append(pop_stats)
+        
+        successful_analyses += 1
+        if verbose:
+            print(f"✅ (div: {diversity:.3f}, pop: {len(final_population)})")
+    
+    if successful_analyses == 0:
+        print("❌ No se pudieron analizar generaciones finales")
+        return None
+    
+    # Calcular estadísticas agregadas
+    run_diversities = np.array(run_diversities)
+    
+    mean_diversity = np.mean(run_diversities)
+    std_diversity = np.std(run_diversities)
+    min_diversity = np.min(run_diversities)
+    max_diversity = np.max(run_diversities)
+    
+    # Estadísticas de tamaño de población
+    population_sizes = [stats['population_size'] for stats in run_stats]
+    mean_pop_size = np.mean(population_sizes)
+    
+    # Estadísticas de características por individuo
+    mean_features_per_run = [stats['mean_features_per_individual'] for stats in run_stats]
+    overall_mean_features = np.mean(mean_features_per_run)
+    
+    if verbose:
+        print(f"")
+        print(f"✅ Análisis Nivel 2 completado:")
+        print(f"  - Ejecuciones analizadas: {successful_analyses}")
+        print(f"  - Diversidad promedio: {mean_diversity:.4f} ± {std_diversity:.4f}")
+        print(f"  - Rango de diversidad: [{min_diversity:.4f} - {max_diversity:.4f}]")
+        print(f"  - Tamaño promedio de población: {mean_pop_size:.1f}")
+        print(f"  - Características promedio por individuo: {overall_mean_features:.1f}")
+    
+    # Identificar ejecuciones con diversidad extrema
+    high_diversity_runs = np.where(run_diversities >= np.percentile(run_diversities, 75))[0]
+    low_diversity_runs = np.where(run_diversities <= np.percentile(run_diversities, 25))[0]
+    
+    if verbose:
+        print(f"")
+        print(f"  📊 ANÁLISIS POR CUARTILES:")
+        print(f"  - Runs con alta diversidad (Q4): {len(high_diversity_runs)} ejecuciones")
+        print(f"  - Runs con baja diversidad (Q1): {len(low_diversity_runs)} ejecuciones")
+    
+    # Interpretación automática
+    if mean_diversity >= 0.6:
+        interpretation = "🟢 ALTA DIVERSIDAD FINAL - Población mantiene exploración"
+        recommendation = "Excelente! El GA mantiene diversidad hasta el final. Considera aumentar generaciones."
+    elif mean_diversity >= 0.3:
+        interpretation = "🟡 DIVERSIDAD MODERADA - Balance exploración/explotación"
+        recommendation = "Buen equilibrio. El GA converge pero mantiene cierta diversidad exploratoria."
+    else:
+        interpretation = "🔴 BAJA DIVERSIDAD FINAL - Posible convergencia prematura"
+        recommendation = "¡Cuidado! Población muy homogénea. Considera ajustar operadores de mutación/crossover."
+    
+    # Análisis de consistencia entre runs
+    diversity_cv = std_diversity / mean_diversity if mean_diversity > 0 else 0
+    if diversity_cv <= 0.2:
+        consistency = "🟢 ALTA CONSISTENCIA - Comportamiento uniforme entre runs"
+    elif diversity_cv <= 0.5:
+        consistency = "🟡 CONSISTENCIA MODERADA - Alguna variabilidad entre runs"
+    else:
+        consistency = "🔴 BAJA CONSISTENCIA - Gran variabilidad entre runs"
+    
+    if verbose:
+        print(f"")
+        print(f"  🎯 INTERPRETACIÓN: {interpretation}")
+        print(f"  🔄 CONSISTENCIA: {consistency}")
+        print(f"  💡 RECOMENDACIÓN: {recommendation}")
+    
+    return {
+        'run_diversities': run_diversities,
+        'run_stats': run_stats,
+        'mean_diversity': mean_diversity,
+        'std_diversity': std_diversity,
+        'min_diversity': min_diversity,
+        'max_diversity': max_diversity,
+        'diversity_cv': diversity_cv,
+        'high_diversity_runs': high_diversity_runs,
+        'low_diversity_runs': low_diversity_runs,
+        'mean_pop_size': mean_pop_size,
+        'overall_mean_features': overall_mean_features,
+        'successful_analyses': successful_analyses,
+        'interpretation': interpretation,
+        'consistency': consistency,
+        'recommendation': recommendation
+    }
+
+def visualize_final_generation_diversity(nivel2_results, plots_dir,verbose=True):
+    """Visualizar resultados del análisis Nivel 2"""
+    if nivel2_results is None:
+        return
+    
+    # Create plots directory
+    plots_dir.mkdir(parents=True, exist_ok=True)
+    
+    fig, axes = plt.subplots(2, 3, figsize=(18, 12))
+    
+    run_diversities = nivel2_results['run_diversities']
+    run_stats = nivel2_results['run_stats']
+    
+    # 1. Distribución de diversidades por ejecución
+    axes[0,0].hist(run_diversities, bins=15, alpha=0.7, edgecolor='black', color='lightblue')
+    axes[0,0].axvline(nivel2_results['mean_diversity'], color='red', linestyle='--', linewidth=2,
+                     label=f'Mean: {nivel2_results["mean_diversity"]:.3f}')
+    axes[0,0].axvline(nivel2_results['mean_diversity'] - nivel2_results['std_diversity'], 
+                     color='orange', linestyle=':', alpha=0.8, label='±1 SD')
+    axes[0,0].axvline(nivel2_results['mean_diversity'] + nivel2_results['std_diversity'], 
+                     color='orange', linestyle=':', alpha=0.8)
+    axes[0,0].set_xlabel('Diversity in Final Generation')
+    axes[0,0].set_ylabel('Number of Runs')
+    axes[0,0].set_title('Diversity Distribution\nin Final Generations', fontweight='bold')
+    axes[0,0].legend()
+    axes[0,0].grid(True, alpha=0.3)
+    
+    # 2. Diversidad por ejecución (serie temporal)
+    run_indices = range(1, len(run_diversities) + 1)  # Start from 1 for better readability
+    axes[0,1].plot(run_indices, run_diversities, 'o-', alpha=0.7, markersize=6)
+    axes[0,1].axhline(nivel2_results['mean_diversity'], color='red', linestyle='--', 
+                     label='Mean')
+    axes[0,1].fill_between(run_indices, 
+                          nivel2_results['mean_diversity'] - nivel2_results['std_diversity'],
+                          nivel2_results['mean_diversity'] + nivel2_results['std_diversity'],
+                          alpha=0.2, color='red', label='±1 SD')
+    axes[0,1].set_xlabel('Run Number')
+    axes[0,1].set_ylabel('Final Diversity')
+    axes[0,1].set_title('Final Diversity per Run', fontweight='bold')
+    axes[0,1].set_xticks(range(1, len(run_diversities) + 1, max(1, len(run_diversities)//10)))  # Force integer ticks
+    axes[0,1].legend()
+    axes[0,1].grid(True, alpha=0.3)
+    
+    # 3. Relación: Diversidad vs Tamaño de Población
+    pop_sizes = [stats['population_size'] for stats in run_stats]
+    axes[0,2].scatter(pop_sizes, run_diversities, alpha=0.6, s=50)
+    axes[0,2].set_xlabel('Final Population Size')
+    axes[0,2].set_ylabel('Final Diversity')
+    axes[0,2].set_title('Diversity vs Population Size', fontweight='bold')
+    axes[0,2].grid(True, alpha=0.3)
+    
+    # Calcular correlación
+    from scipy.stats import pearsonr
+    if len(pop_sizes) > 1:
+        corr, p_val = pearsonr(pop_sizes, run_diversities)
+        axes[0,2].text(0.05, 0.95, f'r = {corr:.3f}\np = {p_val:.3f}', 
+                      transform=axes[0,2].transAxes, verticalalignment='top',
+                      bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+    
+    # 4. Relación: Diversidad vs Características promedio por individuo
+    mean_features = [stats['mean_features_per_individual'] for stats in run_stats]
+    axes[1,0].scatter(mean_features, run_diversities, alpha=0.6, s=50, color='green')
+    axes[1,0].set_xlabel('Average Features per Individual')
+    axes[1,0].set_ylabel('Final Diversity')
+    axes[1,0].set_title('Diversity vs Sparsity', fontweight='bold')
+    axes[1,0].grid(True, alpha=0.3)
+    
+    # Calcular correlación
+    if len(mean_features) > 1:
+        corr2, p_val2 = pearsonr(mean_features, run_diversities)
+        axes[1,0].text(0.05, 0.95, f'r = {corr2:.3f}\np = {p_val2:.3f}', 
+                      transform=axes[1,0].transAxes, verticalalignment='top',
+                      bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+    
+    # 5. Comparación de cuartiles
+    q1_runs = nivel2_results['low_diversity_runs']
+    q4_runs = nivel2_results['high_diversity_runs']
+    
+    if len(q1_runs) > 0 and len(q4_runs) > 0:
+        q1_diversities = run_diversities[q1_runs]
+        q4_diversities = run_diversities[q4_runs]
+        
+        box_data = [q1_diversities, q4_diversities]
+        labels = [f'Q1 (Low)\nn={len(q1_runs)}', f'Q4 (High)\nn={len(q4_runs)}']
+        
+        bp = axes[1,1].boxplot(box_data, labels=labels, patch_artist=True)
+        bp['boxes'][0].set_facecolor('lightcoral')
+        bp['boxes'][1].set_facecolor('lightgreen')
+        
+        axes[1,1].set_ylabel('Final Diversity')
+        axes[1,1].set_title('Quartile Comparison', fontweight='bold')
+        axes[1,1].grid(True, alpha=0.3)
+    else:
+        axes[1,1].text(0.5, 0.5, 'Insufficient data\nfor quartiles', 
+                      ha='center', va='center', transform=axes[1,1].transAxes)
+        axes[1,1].set_title('Quartile Comparison', fontweight='bold')
+    
+    # 6. Resumen de métricas
+    axes[1,2].axis('off')
+    
+    summary_text = [
+        f"📊 LEVEL 2 SUMMARY - FINAL GENERATION DIVERSITY",
+        f"",
+        f"🎯 Main Metrics:",
+        f"  • Average diversity: {nivel2_results['mean_diversity']:.4f} ± {nivel2_results['std_diversity']:.4f}",
+        f"  • Range: [{nivel2_results['min_diversity']:.3f} - {nivel2_results['max_diversity']:.3f}]",
+        f"  • Coefficient of variation: {nivel2_results['diversity_cv']:.3f}",
+        f"",
+        f"📈 Population Statistics:",
+        f"  • Average size: {nivel2_results['mean_pop_size']:.1f} individuals",
+        f"  • Average features: {nivel2_results['overall_mean_features']:.1f}",
+        f"  • Analyzed runs: {nivel2_results['successful_analyses']}",
+        f"",
+        f"🎯 Interpretation:",
+        f"{nivel2_results['interpretation']}",
+        f"",
+        f"🔄 Consistency:",
+        f"{nivel2_results['consistency']}",
+        f"",
+        f"💡 Recommendation:",
+        f"{nivel2_results['recommendation'][:50]}..."
+    ]
+    
+    axes[1,2].text(0.05, 0.95, '\n'.join(summary_text), 
+                   transform=axes[1,2].transAxes, fontsize=9,
+                   verticalalignment='top', fontfamily='monospace',
+                   bbox=dict(boxstyle="round,pad=0.5", facecolor="lightyellow", alpha=0.8))
+    
+    plt.tight_layout()
+    
+    # Save complete figure
+    complete_path = plots_dir / "final_generation_diversity_complete.png"
+    plt.savefig(complete_path, dpi=300, bbox_inches='tight')
+    print(f"💾 Complete Level 2 analysis saved: {complete_path}")
+    
+    # Show the complete figure
+    plt.show()
+    
+    # Now create and save individual plots
+    print(f"📊 Saving individual Level 2 diversity plots to: {plots_dir}")
+    
+    # Individual plot 1: Diversity distribution
+    fig1 = plt.figure(figsize=(10, 6))
+    plt.hist(run_diversities, bins=15, alpha=0.7, edgecolor='black', color='lightblue')
+    plt.axvline(nivel2_results['mean_diversity'], color='red', linestyle='--', linewidth=2,
+               label=f'Mean: {nivel2_results["mean_diversity"]:.3f}')
+    plt.axvline(nivel2_results['mean_diversity'] - nivel2_results['std_diversity'], 
+               color='orange', linestyle=':', alpha=0.8, label='±1 SD')
+    plt.axvline(nivel2_results['mean_diversity'] + nivel2_results['std_diversity'], 
+               color='orange', linestyle=':', alpha=0.8)
+    plt.xlabel('Diversity in Final Generation')
+    plt.ylabel('Number of Runs')
+    plt.title('Diversity Distribution in Final Generations', fontweight='bold')
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    distribution_path = plots_dir / "diversity_distribution.png"
+    plt.savefig(distribution_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"   ✅ Diversity distribution: {distribution_path}")
+    
+    # Individual plot 2: Diversity per run
+    fig2 = plt.figure(figsize=(12, 6))
+    run_indices = range(1, len(run_diversities) + 1)
+    plt.plot(run_indices, run_diversities, 'o-', alpha=0.7, markersize=6)
+    plt.axhline(nivel2_results['mean_diversity'], color='red', linestyle='--', label='Mean')
+    plt.fill_between(run_indices, 
+                    nivel2_results['mean_diversity'] - nivel2_results['std_diversity'],
+                    nivel2_results['mean_diversity'] + nivel2_results['std_diversity'],
+                    alpha=0.2, color='red', label='±1 SD')
+    plt.xlabel('Run Number')
+    plt.ylabel('Final Diversity')
+    plt.title('Final Diversity per Run', fontweight='bold')
+    plt.xticks(range(1, len(run_diversities) + 1, max(1, len(run_diversities)//10)))  # Force integer ticks
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    per_run_path = plots_dir / "diversity_per_run.png"
+    plt.savefig(per_run_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"   ✅ Diversity per run: {per_run_path}")
+    
+    # Individual plot 3: Diversity vs Population size
+    fig3 = plt.figure(figsize=(10, 6))
+    pop_sizes = [stats['population_size'] for stats in run_stats]
+    plt.scatter(pop_sizes, run_diversities, alpha=0.6, s=50)
+    plt.xlabel('Final Population Size')
+    plt.ylabel('Final Diversity')
+    plt.title('Diversity vs Population Size', fontweight='bold')
+    plt.grid(True, alpha=0.3)
+    if len(pop_sizes) > 1:
+        corr, p_val = pearsonr(pop_sizes, run_diversities)
+        plt.text(0.05, 0.95, f'r = {corr:.3f}\np = {p_val:.3f}', 
+                transform=plt.gca().transAxes, verticalalignment='top',
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+    vs_population_path = plots_dir / "diversity_vs_population.png"
+    plt.savefig(vs_population_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"   ✅ Diversity vs population: {vs_population_path}")
+    
+    # Individual plot 4: Diversity vs Sparsity
+    fig4 = plt.figure(figsize=(10, 6))
+    mean_features = [stats['mean_features_per_individual'] for stats in run_stats]
+    plt.scatter(mean_features, run_diversities, alpha=0.6, s=50, color='green')
+    plt.xlabel('Average Features per Individual')
+    plt.ylabel('Final Diversity')
+    plt.title('Diversity vs Sparsity', fontweight='bold')
+    plt.grid(True, alpha=0.3)
+    if len(mean_features) > 1:
+        corr2, p_val2 = pearsonr(mean_features, run_diversities)
+        plt.text(0.05, 0.95, f'r = {corr2:.3f}\np = {p_val2:.3f}', 
+                transform=plt.gca().transAxes, verticalalignment='top',
+                bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+    vs_sparsity_path = plots_dir / "diversity_vs_sparsity.png"
+    plt.savefig(vs_sparsity_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"   ✅ Diversity vs sparsity: {vs_sparsity_path}")
+    
+    # Individual plot 5: Quartile comparison
+    fig5 = plt.figure(figsize=(8, 6))
+    q1_runs = nivel2_results['low_diversity_runs']
+    q4_runs = nivel2_results['high_diversity_runs']
+    
+    if len(q1_runs) > 0 and len(q4_runs) > 0:
+        q1_diversities = run_diversities[q1_runs]
+        q4_diversities = run_diversities[q4_runs]
+        
+        box_data = [q1_diversities, q4_diversities]
+        labels = [f'Q1 (Low)\nn={len(q1_runs)}', f'Q4 (High)\nn={len(q4_runs)}']
+        
+        bp = plt.boxplot(box_data, labels=labels, patch_artist=True)
+        bp['boxes'][0].set_facecolor('lightcoral')
+        bp['boxes'][1].set_facecolor('lightgreen')
+        
+        plt.ylabel('Final Diversity')
+        plt.title('Quartile Comparison', fontweight='bold')
+        plt.grid(True, alpha=0.3)
+    else:
+        plt.text(0.5, 0.5, 'Insufficient data\nfor quartiles', 
+                ha='center', va='center', transform=plt.gca().transAxes)
+        plt.title('Quartile Comparison', fontweight='bold')
+    
+    quartiles_path = plots_dir / "quartile_comparison.png"
+    plt.savefig(quartiles_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    print(f"   ✅ Quartile comparison: {quartiles_path}")
+    
+    # Individual plot 6: Summary metrics
+    fig6 = plt.figure(figsize=(12, 8))
+    plt.axis('off')
+    
+    summary_text_individual = [
+        f"📊 DIVERSITY ANALYSIS - LEVEL 2",
+        f"Final Generation Diversity Across {nivel2_results['successful_analyses']} Runs",
+        f"",
+        f"🎯 Main Metrics:",
+        f"  • Average diversity: {nivel2_results['mean_diversity']:.4f} ± {nivel2_results['std_diversity']:.4f}",
+        f"  • Range: [{nivel2_results['min_diversity']:.3f} - {nivel2_results['max_diversity']:.3f}]",
+        f"  • Coefficient of variation: {nivel2_results['diversity_cv']:.3f}",
+        f"",
+        f"📈 Population Statistics:",
+        f"  • Average population size: {nivel2_results['mean_pop_size']:.1f} individuals",
+        f"  • Average features per individual: {nivel2_results['overall_mean_features']:.1f}",
+        f"  • Successfully analyzed runs: {nivel2_results['successful_analyses']}",
+        f"",
+        f"🎯 Interpretation:",
+        f"{nivel2_results['interpretation']}",
+        f"",
+        f"🔄 Consistency:",
+        f"{nivel2_results['consistency']}",
+        f"",
+        f"💡 Recommendation:",
+        f"{nivel2_results['recommendation']}"
+    ]
+    
+    plt.text(0.05, 0.95, '\n'.join(summary_text_individual), 
+            transform=plt.gca().transAxes, fontsize=12,
+            verticalalignment='top', fontfamily='monospace',
+            bbox=dict(boxstyle="round,pad=0.5", facecolor="lightyellow", alpha=0.8))
+    
+    summary_path = plots_dir / "level2_summary_metrics.png"
+    plt.savefig(summary_path, dpi=300, bbox_inches='tight')
+    plt.close()
+    
+    
+    if verbose:
+        print(f"   ✅ Summary metrics: {summary_path}")
+    
+        print(f"✅ All Level 2 diversity plots saved successfully!")
+
+
+
+
+
+
     
     
     
