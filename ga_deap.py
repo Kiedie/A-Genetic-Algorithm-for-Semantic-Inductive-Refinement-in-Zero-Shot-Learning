@@ -78,7 +78,8 @@ if __name__ == '__main__':
     ga_group.add_argument('--algorithm', type=str, default='eaMuPlusLambda', choices=['eaMuPlusLambda', 'eaSimple'], 
                            help='GA algorithm to use (default: eaMuPlusLambda)')
     ga_group.add_argument('--refit', action='store_true', help='Refit model with best features')
-    
+    ga_group.add_argument('--include-hais-solutions', action='store_true', default=False, help='Include HAIS solutions in the population')
+
     # Cross-validation parameters
     cv_group = parser.add_argument_group('Cross-validation Parameters')
     cv_group.add_argument('--cv', action='store_true', help='Use cross-validation')
@@ -90,6 +91,7 @@ if __name__ == '__main__':
     exec_group.add_argument('--seed', type=int, default=42, help='Random seed (default: 42)')
     exec_group.add_argument('--error-score', type=float, default=float('nan'), help='Score to return if an error occurs (default: NaN)')
     exec_group.add_argument('--use-cache', action='store_true', default=True, help='Cache evaluation results')
+    exec_group.add_argument('--no-cache', action='store_true', default=False, help='Cache evaluation results')
     exec_group.add_argument('--verbose', action='store_true', default=True, help='Print verbose output')
     exec_group.add_argument('--log-path', type=str, default='logs', 
                             help='Path to directory for saving logs (default: ./logs)')
@@ -111,6 +113,10 @@ if __name__ == '__main__':
     # Variables to keep track of continuation
     start_gen = 0
     previous_population = None
+    
+    # Esto es un pequeño parche que pongo para no usar la caché ya que da problemas si ejeuto n-jobs > 1
+    if args.no_cache:
+        args.use_cache = False
     
     # Check if continuing from previous run
     if args.continue_from:
@@ -195,7 +201,7 @@ if __name__ == '__main__':
     save_config(log_dir, args, dataset_info)
     
     # --- Evaluator Setup ---
-    if args.cv:
+    if args.cv:# or args.dynamic_train:
         # Create folds using the split_via_classes_per_folds method
         splitter = SplitIntoFolds(n_splits=args.n_splits, show=args.verbose, seed=args.seed)
         folds = list(splitter.split_via_classes_per_folds(
@@ -308,6 +314,38 @@ if __name__ == '__main__':
         if args.verbose:
             print(f"Added individual with all {num_attributes} attributes activated to population")
 
+    if args.include_hais_solutions:
+        # Load HAIS solutions from the specified directory
+        hais_solutions_dir = pathlib.Path(f"data/hais_solutions/{args.dataset}")
+        hais_files         = hais_solutions_dir / "solutions.json"
+
+        if not hais_files.exists():
+            raise ValueError(f"HAIS solutions file not found: {hais_files}")
+        else:
+            with open(hais_files, 'r') as f:
+                hais_solutions = json.load(f)
+                
+                # Convert existing population to set of tuples for efficient lookup
+                existing_solutions = set()
+                for ind in pop:
+                    existing_solutions.add(tuple(ind))
+                
+                # Add HAIS solutions that are not already in the population
+                added_count = 0
+                for solution_name, mask in hais_solutions.items():
+                    mask_tuple = tuple(mask)
+                    if mask_tuple not in existing_solutions:
+                        hais_individual = creator.Individual(mask)
+                        # Invalidate fitness so it gets evaluated
+                        del hais_individual.fitness.values
+                        pop.append(hais_individual)
+                        existing_solutions.add(mask_tuple)
+                        added_count += 1
+                
+                if args.verbose:
+                    print(f"Added {added_count} HAIS solutions to population from {len(hais_solutions)} available solutions")
+                
+                
 
     # To store the best individuals
     hof = tools.HallOfFame(args.keep_top_k)
