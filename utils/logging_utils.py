@@ -48,6 +48,7 @@ def save_config(log_dir, args, dataset_info):
             "max_features": args["max_features"],
             "algorithm": args["algorithm"],
             "all_1": args["all_1"],
+            "include_hais_solutions": args["include_hais_solutions"],
             "n_jobs": args["n_jobs"]
         },
         "dataset_info": dataset_info

@@ -20,15 +20,20 @@ plt.rcParams['figure.figsize'] = (12, 6)
 
 
 
-def load_convergence_data(dataset, base_dir="logs",algorithm="eaMuPlusLambda",max_runs = None, verbose = False):
+def load_convergence_data(dataset, 
+                          read_dir,
+                          base_dir="logs",
+                          algorithm="eaMuPlusLambda", 
+                          max_runs = None, 
+                          verbose = False):
     """
     Cargar datos de ejecuciones desde logs/{dataset}/convergence/ga_run_*
     """
     if verbose:
         print(f"Cargando datos para {dataset}...")
-    
-    convergence_dir = Path(base_dir) / dataset / "convergence" / algorithm  
-    
+
+    convergence_dir = read_dir
+
     if not convergence_dir.exists():
         print(f"No existe: {convergence_dir}")
         return None
@@ -805,44 +810,6 @@ def calculate_jaccard_diversity(population):
     
     return total_distance / n_pairs if n_pairs > 0 else 0.0
 
-def calculate_jaccard_diversity(population):
-    """
-    Calcular diversidad promedio de una población usando distancia Jaccard
-    
-    Args:
-        population: Lista de vectores binarios (máscaras)
-        
-    Returns:
-        float: Diversidad promedio (0 = idénticos, 1 = máxima diversidad)
-    """
-    if len(population) < 2:
-        return 0.0
-    
-    population = np.array(population)
-    n_individuals = len(population)
-    
-    total_distance = 0.0
-    n_pairs = 0
-    
-    for i in range(n_individuals):
-        for j in range(i + 1, n_individuals):
-            # Calcular intersección y unión
-            intersection = np.sum(population[i] & population[j])
-            union = np.sum(population[i] | population[j])
-            
-            if union == 0:
-                # Ambos individuos son vectores cero
-                jaccard_sim = 1.0
-            else:
-                jaccard_sim = intersection / union
-            
-            # Convertir similitud a distancia
-            jaccard_dist = 1.0 - jaccard_sim
-            total_distance += jaccard_dist
-            n_pairs += 1
-    
-    return total_distance / n_pairs if n_pairs > 0 else 0.0
-
 def get_population_stats(population):
     """
     Obtener estadísticas básicas de una población
@@ -879,6 +846,34 @@ def get_population_stats(population):
         'most_selected_attributes': np.argsort(attribute_frequencies)[-10:]  # Top 10
     }
 
+def calculate_hamming_diversity(population):
+    """
+    Calcular diversidad promedio de una población usando distancia Hamming
+
+    Args:
+        population: Lista de vectores binarios (máscaras)
+
+    Returns:
+        float: Diversidad promedio (0 = idénticos, 1 = máxima diversidad)
+    """
+    if len(population) < 2:
+        return 0.0
+
+    population = np.array(population)
+    n_individuals = len(population)
+    n_attributes = population.shape[1]
+
+    total_distance = 0.0
+    n_pairs = 0
+
+    for i in range(n_individuals):
+        for j in range(i + 1, n_individuals):
+            hamming_dist = np.sum(population[i] != population[j]) / n_attributes
+            total_distance += hamming_dist
+            n_pairs += 1
+
+    return total_distance / n_pairs if n_pairs > 0 else 0.0
+
 
 # --- NIVEL 1: DIVERSIDAD ENTRE MEJORES INDIVIDUOS DE DIFERENTES EJECUCIONES ---
 def analyze_best_individuals_diversity(convergence_data, verbose = True):
@@ -910,7 +905,8 @@ def analyze_best_individuals_diversity(convergence_data, verbose = True):
         print(f"  - Cada individuo tiene {n_attributes} atributos")
     
     # Calcular diversidad poblacional
-    diversity_score = calculate_jaccard_diversity(best_individuals)
+    diversity_score = calculate_hamming_diversity(best_individuals)
+    #diversity_score = calculate_jaccard_diversity(best_individuals)
     similarity_score = 1.0 - diversity_score
     
     # Calcular matriz de distancias entre todos los pares
@@ -920,16 +916,16 @@ def analyze_best_individuals_diversity(convergence_data, verbose = True):
     for i in range(n_runs):
         for j in range(n_runs):
             if i != j:
-                intersection = np.sum(np.array(best_individuals[i]) & np.array(best_individuals[j]))
-                union = np.sum(np.array(best_individuals[i]) | np.array(best_individuals[j]))
+                # Calcular distancia Hamming normalizada
+                hamming_dist = np.sum(np.array(best_individuals[i]) != np.array(best_individuals[j])) / len(best_individuals[i])
+                hamming_sim = 1.0 - hamming_dist
                 
-                if union == 0:
-                    jaccard_sim = 1.0
-                else:
-                    jaccard_sim = intersection / union
+                similarity_matrix[i, j] = hamming_sim
+                distance_matrix[i, j] = hamming_dist
                 
-                similarity_matrix[i, j] = jaccard_sim
-                distance_matrix[i, j] = 1.0 - jaccard_sim
+                
+
+            
             else:
                 similarity_matrix[i, j] = 1.0  # Un individuo es idéntico a sí mismo
                 distance_matrix[i, j] = 0.0
@@ -1012,9 +1008,9 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
     
     fig, axes = plt.subplots(2, 2, figsize=(16, 12))
     
-    # 1. Matriz de distancias Jaccard
+    # 1. Matriz de distancias Hamming
     im1 = axes[0,0].imshow(nivel1_results['distance_matrix'], cmap='RdYlBu_r', vmin=0, vmax=1)
-    axes[0,0].set_title('Jaccard Distance Matrix\n(Best Individuals)', fontsize=12, fontweight='bold')
+    axes[0,0].set_title('Hamming Distance Matrix\n(Best Individuals)', fontsize=12, fontweight='bold')
     axes[0,0].set_xlabel('Run')
     axes[0,0].set_ylabel('Run')
     
@@ -1025,14 +1021,14 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
                 axes[0,0].text(j, i, f'{nivel1_results["distance_matrix"][i,j]:.2f}', 
                              ha='center', va='center', fontsize=8)
     
-    plt.colorbar(im1, ax=axes[0,0], label='Jaccard Distance')
+    plt.colorbar(im1, ax=axes[0,0], label='Hamming Distance')
     
     # 2. Distance distribution
     upper_triangle = nivel1_results['distance_matrix'][np.triu_indices(nivel1_results['n_runs'], k=1)]
     axes[0,1].hist(upper_triangle, bins=15, alpha=0.7, edgecolor='black', color='skyblue')
     axes[0,1].axvline(nivel1_results['mean_distance'], color='red', linestyle='--', linewidth=2,
                      label=f'Mean: {nivel1_results["mean_distance"]:.3f}')
-    axes[0,1].set_xlabel('Jaccard Distance')
+    axes[0,1].set_xlabel('Hamming Distance')
     axes[0,1].set_ylabel('Number of Pairs')
     axes[0,1].set_title('Distance Distribution\nBetween Best Individuals', fontweight='bold')
     axes[0,1].legend()
@@ -1098,7 +1094,7 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
     # Individual plot 1: Distance matrix
     fig1 = plt.figure(figsize=(10, 8))
     im = plt.imshow(nivel1_results['distance_matrix'], cmap='RdYlBu_r', vmin=0, vmax=1)
-    plt.title('Jaccard Distance Matrix\n(Best Individuals)', fontsize=14, fontweight='bold')
+    plt.title('Hamming Distance Matrix\n(Best Individuals)', fontsize=14, fontweight='bold')
     plt.xlabel('Run Number')
     plt.ylabel('Run Number')
     
@@ -1109,8 +1105,8 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
                 plt.text(j, i, f'{nivel1_results["distance_matrix"][i,j]:.2f}', 
                         ha='center', va='center', fontsize=8)
     
-    plt.colorbar(im, label='Jaccard Distance')
-    matrix_path = plots_dir / "jaccard_distance_matrix.png"
+    plt.colorbar(im, label='Hamming Distance')
+    matrix_path = plots_dir / "hamming_distance_matrix.png"
     plt.savefig(matrix_path, dpi=300, bbox_inches='tight')
     plt.close()
     print(f"   ✅ Distance matrix: {matrix_path}")
@@ -1121,7 +1117,7 @@ def visualize_best_individuals_diversity(nivel1_results,plots_dir):
     plt.hist(upper_triangle, bins=15, alpha=0.7, edgecolor='black', color='skyblue')
     plt.axvline(nivel1_results['mean_distance'], color='red', linestyle='--', linewidth=2,
                label=f'Mean: {nivel1_results["mean_distance"]:.3f}')
-    plt.xlabel('Jaccard Distance')
+    plt.xlabel('Hamming Distance')
     plt.ylabel('Number of Pairs')
     plt.title('Distance Distribution\n(Between Best Individuals)', fontweight='bold')
     plt.legend()
@@ -1244,7 +1240,7 @@ def analyze_final_generation_diversity(convergence_data,
             continue
         
         # Calcular diversidad de esta población
-        diversity = calculate_jaccard_diversity(final_population)
+        diversity = calculate_hamming_diversity(final_population)
         run_diversities.append(diversity)
         
         # Obtener estadísticas de la población
@@ -1631,7 +1627,458 @@ def visualize_final_generation_diversity(nivel2_results, plots_dir,verbose=True)
 
 
 
+# -- Nivel 3: Diversidad entre generaciones
 
+def analyze_temporal_diversity_evolution(dataset_name, logs_path ,verbose = True):
+    """
+    Analiza la evolución temporal de la diversidad a lo largo de las generaciones
+    leyendo los datos reales de los archivos JSON usando distancia Hamming
+    
+    Args:
+        dataset_name: Nombre del dataset
+        
+    Returns:
+        dict: Resultados del análisis temporal de diversidad
+    """
+    import json
+    import glob
+    from scipy.stats import pearsonr, spearmanr
+    from sklearn.cluster import KMeans
+    from scipy.signal import savgol_filter
+    
+    print("🎯 NIVEL 3: Analyzing temporal diversity evolution...")
+    
+    # Path to convergence data
+    convergence_base_path = logs_path
+    
+    if not convergence_base_path.exists():
+        print(f"⚠️  Convergence data not found at: {convergence_base_path}")
+        return None
+    
+    # Find all run directories
+    run_dirs = list(convergence_base_path.glob("ga_run_*"))
+    run_dirs = sorted(run_dirs)[:20]  # Take first 20 runs
+    
+    print(f"   📁 Found {len(run_dirs)} run directories")
+    
+    if len(run_dirs) == 0:
+        print("⚠️  No run directories found")
+        return None
+    
+    # Initialize diversity matrix [n_runs, n_generations]
+    n_runs = len(run_dirs)
+    n_generations = 300
+    diversity_matrix = np.zeros((n_runs, n_generations))
+    
+    successful_runs = 0
+    
+    # Process each run
+    for run_idx, run_dir in enumerate(run_dirs):
+        print(f"   🔄 Processing run {run_idx + 1}/{n_runs}: {run_dir.name}")
+        
+        generations_dir = run_dir / "generations"
+        if not generations_dir.exists():
+            print(f"     ⚠️  No generations directory found")
+            continue
+        
+        run_diversity = []
+        successful_gens = 0
+        
+        # Process each generation
+        for gen_idx in range(n_generations):
+            gen_file = generations_dir / f"gen_{gen_idx:03d}.json"
+            
+            if not gen_file.exists():
+                # If generation file doesn't exist, use 0 diversity
+                run_diversity.append(0.0)
+                continue
+            
+            try:
+                # Load generation data
+                with open(gen_file, 'r') as f:
+                    generation_data = json.load(f)
+                
+                if not generation_data or len(generation_data) < 2:
+                    run_diversity.append(0.0)
+                    continue
+                
+                # Calculate diversity for this generation
+                n_individuals = len(generation_data)
+                total_distance = 0
+                pair_count = 0
+                
+                # Compare all pairs of individuals
+                for i in range(n_individuals):
+                    for j in range(i + 1, n_individuals):
+                        try:
+                            mask_i = generation_data[i]['mask']
+                            mask_j = generation_data[j]['mask']
+                            
+                            # Calculate Hamming distance
+                            mask_i_array = np.array(mask_i)
+                            mask_j_array = np.array(mask_j)
+                            
+                            # Hamming distance normalized by vector length
+                            hamming_distance = np.sum(mask_i_array != mask_j_array) / len(mask_i_array)
+                            
+                            total_distance += hamming_distance
+                            pair_count += 1
+                        except (KeyError, IndexError, TypeError):
+                            continue
+                
+                # Average diversity for this generation
+                if pair_count > 0:
+                    avg_diversity = total_distance / pair_count
+                    successful_gens += 1
+                else:
+                    avg_diversity = 0.0
+                
+                run_diversity.append(avg_diversity)
+                
+            except (json.JSONDecodeError, FileNotFoundError, KeyError) as e:
+                run_diversity.append(0.0)
+                continue
+        
+        # Store run diversity
+        diversity_matrix[run_idx, :] = run_diversity
+        
+        if successful_gens > 50:  # At least 50 successful generations
+            successful_runs += 1
+        
+        print(f"     ✅ Processed {successful_gens}/{n_generations} generations")
+    
+    print(f"   ✅ Successfully processed {successful_runs}/{n_runs} runs")
+    
+    if successful_runs == 0:
+        print("⚠️  No runs with sufficient data found")
+        return None
+    
+    # 1. ESTADÍSTICAS AGREGADAS POR GENERACIÓN
+    generation_means = np.mean(diversity_matrix, axis=0)
+    generation_stds = np.std(diversity_matrix, axis=0)
+    generation_q25 = np.percentile(diversity_matrix, 25, axis=0)
+    generation_q75 = np.percentile(diversity_matrix, 75, axis=0)
+    
+    # 2. DETECCIÓN DE PUNTOS CRÍTICOS
+    max_diversity_gens = []
+    convergence_gens = []
+    convergence_velocities = []
+    
+    convergence_threshold = 0.1  # Umbral de convergencia
+    
+    for run_idx in range(n_runs):
+        run_diversity = diversity_matrix[run_idx, :]
+        
+        # Skip runs with all zeros
+        if np.sum(run_diversity) == 0:
+            max_diversity_gens.append(0)
+            convergence_gens.append(299)
+            convergence_velocities.append(0.0)
+            continue
+        
+        # Generación de máxima diversidad
+        max_gen = np.argmax(run_diversity)
+        max_diversity_gens.append(max_gen)
+        
+        # Generación de convergencia (primera vez que baja del umbral)
+        conv_gen = None
+        for gen in range(len(run_diversity)):
+            if run_diversity[gen] < convergence_threshold:
+                conv_gen = gen
+                break
+        convergence_gens.append(conv_gen if conv_gen is not None else 299)
+        
+        # Velocidad de convergencia (pendiente de los primeros 50 puntos)
+        if len(run_diversity) > 10:
+            # Usar los primeros 50 puntos para calcular velocidad inicial
+            end_point = min(50, len(run_diversity))
+            x = np.arange(end_point)
+            y = run_diversity[:end_point]
+            
+            if np.std(y) > 0.001:  # Solo si hay variación real
+                try:
+                    slope, _ = np.polyfit(x, y, 1)
+                    convergence_velocities.append(abs(slope))
+                except:
+                    convergence_velocities.append(0.0)
+            else:
+                convergence_velocities.append(0.0)
+        else:
+            convergence_velocities.append(0.0)
+    
+    # 3. ANÁLISIS DE FASES
+    initial_phase = diversity_matrix[:, :50]    # Gen 1-50
+    middle_phase = diversity_matrix[:, 50:200]  # Gen 51-200
+    final_phase = diversity_matrix[:, 200:]     # Gen 201-300
+    
+    phase_analysis = {
+        'initial': {
+            'mean': np.mean(initial_phase),
+            'std': np.std(initial_phase),
+            'max': np.max(initial_phase),
+            'min': np.min(initial_phase)
+        },
+        'middle': {
+            'mean': np.mean(middle_phase), 
+            'std': np.std(middle_phase),
+            'max': np.max(middle_phase),
+            'min': np.min(middle_phase)
+        },
+        'final': {
+            'mean': np.mean(final_phase),
+            'std': np.std(final_phase), 
+            'max': np.max(final_phase),
+            'min': np.min(final_phase)
+        }
+    }
+    
+    # 4. CLUSTERING DE EJECUCIONES
+    try:
+        # Usar primeras 100 generaciones para clustering
+        clustering_data = diversity_matrix[:, :100]
+        
+        # Solo usar filas que no sean todo ceros
+        non_zero_rows = np.sum(clustering_data, axis=1) > 0
+        valid_runs = np.where(non_zero_rows)[0]
+        
+        if len(valid_runs) > 3:
+            valid_data = clustering_data[valid_runs]
+            
+            # Aplicar suavizado para reducir ruido
+            smoothed_data = np.array([savgol_filter(row, min(5, len(row)), 2) for row in valid_data])
+            
+            n_clusters = min(4, len(valid_runs))
+            kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+            cluster_labels_valid = kmeans.fit_predict(smoothed_data)
+            
+            # Map back to all runs
+            cluster_labels = np.zeros(n_runs, dtype=int)
+            cluster_labels[valid_runs] = cluster_labels_valid
+            
+            execution_clusters = {}
+            for i, label in enumerate(cluster_labels):
+                if label not in execution_clusters:
+                    execution_clusters[label] = []
+                execution_clusters[label].append(i)
+        else:
+            execution_clusters = {0: list(range(n_runs))}
+            cluster_labels = [0] * n_runs
+            
+    except Exception as e:
+        print(f"   ⚠️ Clustering failed: {e}")
+        execution_clusters = {0: list(range(n_runs))}
+        cluster_labels = [0] * n_runs
+    
+    # 5. CORRELACIONES TEMPORALES
+    # Correlación inicial vs final
+    initial_diversity = diversity_matrix[:, 0]
+    final_diversity = diversity_matrix[:, -1]
+    
+    # Filter out zero values for correlation
+    valid_mask = (initial_diversity > 0) & (final_diversity >= 0)
+    
+    if np.sum(valid_mask) > 3 and np.std(initial_diversity[valid_mask]) > 0 and np.std(final_diversity[valid_mask]) > 0:
+        initial_final_corr, initial_final_p = pearsonr(initial_diversity[valid_mask], final_diversity[valid_mask])
+    else:
+        initial_final_corr, initial_final_p = 0.0, 1.0
+    
+    # 6. INTERPRETACIÓN AUTOMÁTICA
+    avg_initial_diversity = np.mean(initial_diversity[initial_diversity > 0]) if np.sum(initial_diversity > 0) > 0 else 0
+    avg_final_diversity = np.mean(final_diversity)
+    valid_conv_gens = [g for g in convergence_gens if g < 299 and g > 0]
+    avg_convergence_gen = np.mean(valid_conv_gens) if valid_conv_gens else 299
+    
+    if avg_convergence_gen < 50:
+        convergence_speed = "Very Fast"
+    elif avg_convergence_gen < 100:
+        convergence_speed = "Fast"
+    elif avg_convergence_gen < 200:
+        convergence_speed = "Moderate"
+    else:
+        convergence_speed = "Slow"
+    
+    if avg_initial_diversity > 0:
+        diversity_loss = (avg_initial_diversity - avg_final_diversity) / avg_initial_diversity * 100
+    else:
+        diversity_loss = 0
+    
+    if diversity_loss > 80:
+        diversity_pattern = "Strong convergence - high diversity loss"
+    elif diversity_loss > 50:
+        diversity_pattern = "Moderate convergence - balanced exploration/exploitation"
+    else:
+        diversity_pattern = "Weak convergence - maintained diversity"
+    
+    interpretation = f"{convergence_speed} convergence with {diversity_pattern.lower()}"
+    
+    # Recomendación
+    if avg_convergence_gen < 30:
+        recommendation = "Consider increasing population diversity or reducing selection pressure"
+    elif diversity_loss < 30:
+        recommendation = "Consider increasing selection pressure for better convergence"
+    else:
+        recommendation = "Good balance between exploration and exploitation"
+    
+    results = {
+        # Datos base
+        'diversity_matrix': diversity_matrix,
+        'generation_means': generation_means,
+        'generation_stds': generation_stds,
+        'generation_q25': generation_q25,
+        'generation_q75': generation_q75,
+        
+        # Puntos críticos
+        'max_diversity_gens': max_diversity_gens,
+        'convergence_gens': convergence_gens,
+        'convergence_velocities': convergence_velocities,
+        'avg_convergence_gen': avg_convergence_gen,
+        'convergence_speed': convergence_speed,
+        
+        # Análisis de fases
+        'phase_analysis': phase_analysis,
+        
+        # Clustering
+        'execution_clusters': execution_clusters,
+        'cluster_labels': cluster_labels,
+        'n_clusters': len(execution_clusters),
+        
+        # Correlaciones
+        'initial_final_corr': initial_final_corr,
+        'initial_final_p': initial_final_p,
+        
+        # Métricas resumen
+        'avg_initial_diversity': avg_initial_diversity,
+        'avg_final_diversity': avg_final_diversity,
+        'diversity_loss_percent': diversity_loss,
+        'diversity_pattern': diversity_pattern,
+        
+        # Interpretación
+        'interpretation': interpretation,
+        'recommendation': recommendation,
+        
+        # Metadata
+        'n_runs': n_runs,
+        'successful_runs': successful_runs,
+        'n_generations': n_generations,
+        'convergence_threshold': convergence_threshold
+    }
+    
+    if verbose:
+        print(f"✅ Level 3 analysis completed:")
+        print(f"   - Successful runs analyzed: {successful_runs}/{n_runs}")
+        print(f"   - Average initial diversity: {avg_initial_diversity:.4f}")
+        print(f"   - Average final diversity: {avg_final_diversity:.4f}")
+        print(f"   - Average convergence generation: {avg_convergence_gen:.1f}")
+        print(f"   - Diversity loss: {diversity_loss:.1f}%")
+        print(f"   - Convergence pattern: {convergence_speed}")
+        print(f"   - Found {len(execution_clusters)} execution clusters")
+    
+    return results
+
+
+def generate_simplified_plots(output_analyze_temporal_diversity_evolution_function, plots_dir, dataset_name):
+    """
+    Genera solo el mapa de calor y la gráfica de evolución de diversidad
+    a partir de los resultados de analyze_temporal_diversity_evolution
+    """
+    nivel3_results = output_analyze_temporal_diversity_evolution_function
+    # Configurar directorio de plots
+    #plots_dir = Path(f"logs/{dataset_name}/convergence/plots/diversity/simplified")
+    plots_dir.mkdir(parents=True, exist_ok=True)
+    
+    print(f"🎯 Generando plots simplificados para {dataset_name}")
+    print(f"📁 Directorio: {plots_dir}")
+    
+    # Extraer datos de diversidad temporal
+    diversity_matrix = nivel3_results['diversity_matrix']
+    generations = np.arange(len(diversity_matrix[0]))
+    
+    print(f"📊 Matriz de diversidad: {diversity_matrix.shape} (runs x generaciones)")
+    
+    # 1. MAPA DE CALOR
+    plt.figure(figsize=(15, 8))
+    
+    # Crear el heatmap
+    sns.heatmap(diversity_matrix, 
+                cmap='viridis', 
+                cbar_kws={'label': 'Hamming Diversity'},
+                xticklabels=50,  # Mostrar cada 50 generaciones
+                yticklabels=False)  # No mostrar labels de runs
+    
+    plt.title('Diversity Evolution Heatmap', fontweight='bold', fontsize=16)
+    plt.xlabel('Generation', fontsize=12)
+    plt.ylabel('Run ID', fontsize=12)
+    
+    # Guardar heatmap
+    heatmap_path = plots_dir / "diversity_evolution_heatmap.png"
+    plt.savefig(heatmap_path, dpi=300, bbox_inches='tight')
+    plt.show()
+    print(f"   ✅ Heatmap guardado: {heatmap_path}")
+    
+    # 2. GRÁFICA DE EVOLUCIÓN DE DIVERSIDAD ACROSS ALL RUNS
+    plt.figure(figsize=(14, 8))
+    
+    # Calcular estadísticas por generación
+    mean_diversity = np.mean(diversity_matrix, axis=0)
+    std_diversity = np.std(diversity_matrix, axis=0)
+    
+    # Gráfica principal con media y banda de confianza
+    plt.plot(generations, mean_diversity, 
+             color='darkblue', linewidth=3, label='Mean Diversity', zorder=3)
+    
+    plt.fill_between(generations, 
+                     mean_diversity - std_diversity,
+                     mean_diversity + std_diversity,
+                     alpha=0.3, color='lightblue', label='±1 Std Dev', zorder=2)
+    
+    # Mostrar algunas líneas individuales para contexto
+    n_sample_runs = min(8, len(diversity_matrix))
+    for i in range(n_sample_runs):
+        plt.plot(generations, diversity_matrix[i], 
+                alpha=0.4, linewidth=0.8, color='gray', zorder=1)
+    
+    plt.title('Diversity Evolution Across All Runs', fontweight='bold', fontsize=16)
+    plt.xlabel('Generation', fontsize=12)
+    plt.ylabel('Hamming Diversity', fontsize=12)
+    plt.legend(fontsize=11)
+    plt.grid(True, alpha=0.3)
+    
+    # Añadir estadísticas como texto
+    final_mean = mean_diversity[-1]
+    final_std = std_diversity[-1]
+    initial_mean = mean_diversity[0]
+    
+    #stats_text = f'Initial: {initial_mean:.4f}\\nFinal: {final_mean:.4f}±{final_std:.4f}'
+    #plt.text(0.02, 0.98, stats_text, transform=plt.gca().transAxes, 
+    #        verticalalignment='top', fontsize=10,
+    #       bbox=dict(boxstyle="round,pad=0.3", facecolor="white", alpha=0.8))
+    
+    # Guardar gráfica de evolución
+    evolution_path = plots_dir / "diversity_evolution_across_runs.png"
+    plt.savefig(evolution_path, dpi=300, bbox_inches='tight')
+    plt.show()
+    print(f"   ✅ Evolución guardada: {evolution_path}")
+    
+    # Resumen de estadísticas
+    print(f"\\n📈 Estadísticas de diversidad:")
+    print(f"   • Runs analizados: {len(diversity_matrix)}")
+    print(f"   • Generaciones: {len(generations)}")
+    print(f"   • Diversidad inicial promedio: {initial_mean:.4f}")
+    print(f"   • Diversidad final promedio: {final_mean:.4f} ± {final_std:.4f}")
+    
+    results = {
+        'heatmap_path': heatmap_path,
+        'evolution_path': evolution_path,
+        'diversity_matrix': diversity_matrix,
+        'mean_diversity': mean_diversity,
+        'std_diversity': std_diversity,
+        'final_mean': final_mean,
+        'final_std': final_std,
+        'initial_mean': initial_mean
+    }
+    
+    print(f"✅ Plots simplificados generados exitosamente")
+    return results
 
     
     
