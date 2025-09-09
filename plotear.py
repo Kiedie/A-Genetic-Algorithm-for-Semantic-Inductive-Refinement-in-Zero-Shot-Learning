@@ -30,6 +30,8 @@ from utils.ablation import (
 )
 
 
+
+
 def main():
     """Función principal - minimalista y fácil de entender"""
     
@@ -42,7 +44,12 @@ def main():
     # Obtener parámetros
     dataset = sys.argv[1]
     algoritmo = sys.argv[2]
+
+
     dir_ejecuciones = Path('logs') # En este caso es
+    #plots_base = dir_ejecuciones / f'{dataset}' / "Sol" / f'{algorit1mo}' / "plots"
+    read_dir   = dir_ejecuciones / 'final/random_cv_3_hais_all1' /f'{dataset}'
+    plots_base = read_dir / "plots"
 
     
     # Verificar que el directorio existe
@@ -51,7 +58,7 @@ def main():
         sys.exit(1)
     
     # Crear directorios de salida
-    plots_base = dir_ejecuciones / f'{dataset}' / "Sol" / f'{algoritmo}' / "plots"
+
     frequency_dir = plots_base / "frequency_analysis"
     fitness_dir = plots_base / "fitness_convergence"
     diversity_dir = plots_base / "diversity_temporal"
@@ -65,7 +72,6 @@ def main():
     
     # 1. CARGAR DATOS
     print("\n📂 Cargando datos...")
-    read_dir = dir_ejecuciones / f'{dataset}' / "Sol" / f'{algoritmo}'
     convergence_data = load_convergence_data(
         read_dir=read_dir,
         dataset=dataset,
@@ -97,8 +103,8 @@ def main():
     
     # 4. ANÁLISIS DE DIVERSIDAD
     print("\n🎯 Analizando diversidad temporal...")
-    path = dir_ejecuciones / f'{dataset}/convergence/{algoritmo}'
-    nivel3_results = analyze_temporal_diversity_evolution(dataset, path, verbose=False)
+    #path = dir_ejecuciones / f'{dataset}/convergence/{algoritmo}'
+    nivel3_results = analyze_temporal_diversity_evolution(dataset, read_dir, verbose=False)
     if nivel3_results:
         generate_simplified_plots(nivel3_results, diversity_dir, dataset)
         print(f"✅ Diversidad guardada en {diversity_dir}")
