@@ -68,6 +68,7 @@ if __name__ == '__main__':
     ga_group = parser.add_argument_group('Genetic Algorithm Parameters')
     ga_group.add_argument('--population-size', type=int, default=50, help='Population size (default: 50)')
     ga_group.add_argument('--all-1', action='store_true', default=False, help='Use all features in initial population')
+    ga_group.add_argument('--init-uniform', action='store_true', default=False, help='Initialize population uniformly from 35% to 100% active features')
     ga_group.add_argument('--generations', type=int, default=100, help='Number of generations (default: 100)')
     ga_group.add_argument('--crossover-probability', type=float, default=0.2, help='Crossover probability (default: 0.2)')
     ga_group.add_argument('--mutation-probability', type=float, default=0.8, help='Mutation probability (default: 0.8)')
@@ -84,6 +85,8 @@ if __name__ == '__main__':
     cv_group = parser.add_argument_group('Cross-validation Parameters')
     cv_group.add_argument('--cv', action='store_true', help='Use cross-validation')
     cv_group.add_argument('--n-splits', type=int, default=5, help='Number of cross-validation folds (default: 5)')
+    cv_group.add_argument('--dynamic-train', action='store_true', default=False, help='Use dynamic training with changing folds')
+    cv_group.add_argument('--fold-change-frequency', type=int, default=10, help='Change fold every N generations (default: 10)')
     
     # Execution parameters
     exec_group = parser.add_argument_group('Execution Parameters')
@@ -201,7 +204,7 @@ if __name__ == '__main__':
     save_config(log_dir, args, dataset_info)
     
     # --- Evaluator Setup ---
-    if args.cv:# or args.dynamic_train:
+    if args.cv or args.dynamic_train:
         # Create folds using the split_via_classes_per_folds method
         splitter = SplitIntoFolds(n_splits=args.n_splits, show=args.verbose, seed=args.seed)
         folds = list(splitter.split_via_classes_per_folds(
@@ -225,6 +228,8 @@ if __name__ == '__main__':
         
         if args.verbose:
             print(f"Using {args.n_splits}-fold cross-validation")
+            if args.dynamic_train:
+                print(f"Dynamic training enabled: changing fold every {args.fold_change_frequency} generations")
     else:
         # Use separate train and validation sets - create a single "fold"
         train_dataset, val_dataset, _, _, attribute = get_data(path_data, args, trainval=False, preprocessing=args.preprocessing)
@@ -250,7 +255,8 @@ if __name__ == '__main__':
         max_features=args.max_features,
         error_score=args.error_score,
         use_cache=args.use_cache,
-        awa=args.awa
+        awa=args.awa,
+        dynamic_fold=args.dynamic_train
     )
     
     test_evaluator = None
@@ -301,16 +307,45 @@ if __name__ == '__main__':
             print(f"Continuing with population of {len(pop)} individuals")
     else:
         # Create a new population
-        pop = toolbox.population(n=args.population_size)
+        if args.init_uniform:
+            # Initialize population uniformly from 35% to 100% active features
+            pop = []
+            proportion_min = 0.35
+            
+            if args.verbose:
+                print(f"Initializing population uniformly from {proportion_min*100:.0f}% to 100% active features")
+            
+            for i in range(args.population_size):
+                # Calculate proportion for this individual (uniform distribution)
+                proportion = proportion_min + (1.0 - proportion_min) * i / (args.population_size - 1)
+                n_active = int(proportion * num_attributes)
+                
+                # Create individual with random active features
+                individual = creator.Individual([0] * num_attributes)
+                active_indices = np.random.choice(num_attributes, n_active, replace=False)
+                for idx in active_indices:
+                    individual[idx] = 1
+                
+                # Invalidate fitness so it gets evaluated
+                del individual.fitness.values
+                pop.append(individual)
+                
+                if args.verbose:
+                    print(f"Individual {i+1}: {n_active}/{num_attributes} features ({proportion*100:.1f}%)")
+            if np.sum(pop[-1]) != num_attributes:
+                raise ValueError("Last individual does not have all attributes activated, check initialization logic")
+        else:
+            # Standard random initialization
+            pop = toolbox.population(n=args.population_size)
     
     # Add an individual with all attributes activated (only for new populations)
     if args.all_1 and not previous_population and len(pop) > 0:
         # Create individual with all attributes set to 1
         all_attributes_individual = creator.Individual([1] * num_attributes)
         # Replace the first individual in the population
-        pop[0] = all_attributes_individual
+        pop[-1] = all_attributes_individual
         # Invalidate fitness so it gets evaluated
-        del pop[0].fitness.values
+        del pop[-1].fitness.values
         if args.verbose:
             print(f"Added individual with all {num_attributes} attributes activated to population")
 
@@ -368,6 +403,9 @@ if __name__ == '__main__':
             print(f"Continuing DEAP Genetic Algorithm from generation {start_gen}")
         else:
             print("Starting DEAP Genetic Algorithm for feature selection...")
+        
+        if args.dynamic_train:
+            print(f"Dynamic training mode: Using {len(folds)} folds, changing every {args.fold_change_frequency} generations")
     
     # List to store statistics for each generation
     stats_history = []
@@ -390,11 +428,22 @@ if __name__ == '__main__':
             halloffame=hof, 
             verbose=args.verbose,
             log_dir=log_dir,
-            test_evaluator=test_evaluator  # Pass test evaluator
+            test_evaluator=test_evaluator,
+            evaluator=evaluator if args.dynamic_train else None,
+            dynamic_train=args.dynamic_train,
+            fold_change_frequency=args.fold_change_frequency,
+            num_folds=len(folds)
         )
     else:
         # Default to eaSimple with manual logging
         for gen in range(args.generations):
+            # Dynamic fold change for dynamic training
+            if args.dynamic_train and gen % args.fold_change_frequency == 0:
+                current_fold_idx = (gen // args.fold_change_frequency) % len(folds)
+                evaluator.set_current_fold(current_fold_idx)
+                if args.verbose:
+                    print(f"Gen {gen}: Switched to fold {current_fold_idx}/{len(folds)-1}")
+            
             # Evolve population for one generation
             pop, logbook = algorithms.eaSimple(
                 pop, toolbox, 
@@ -436,21 +485,13 @@ if __name__ == '__main__':
     best_individual = hof[0]
     best_mask = np.array(best_individual, dtype=bool)
     
-    if args.verbose:
-        print("\n--- Results ---")
-        print(f"Best individual (feature mask): \n{np.array(best_individual)}")
-        print(f"Best validation accuracy: {best_individual.fitness.values[0]:.2f}%")
-        print(f"Number of selected features: {np.sum(best_mask)}")
-        print(f"Selected feature indices: {np.where(best_mask)[0]}")
-    
-    # Save final results - stats_history is already populated by eaMuPlusLambdaWithLog
-    save_final_results(log_dir, best_individual, logbook, pop)
-    write_statistics_csv(log_dir, stats_history)
-    
-    if args.verbose:
-        print(f"\nComplete log saved to: {log_dir}")
-    
-    best_mask = np.array(best_individual, dtype=bool)
+    # Final evaluation on all folds for accurate fitness
+    if args.dynamic_train and len(folds) > 1:
+        final_fitness = evaluator.evaluate_all_folds(best_individual)
+        # Update the best individual's fitness with the all-folds evaluation
+        best_individual.fitness.values = (final_fitness,)
+        if args.verbose:
+            print(f"Final evaluation on all folds: {final_fitness:.2f}%")
     
     if args.verbose:
         print("\n--- Results ---")
