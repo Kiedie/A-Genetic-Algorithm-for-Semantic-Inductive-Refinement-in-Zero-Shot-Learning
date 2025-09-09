@@ -9,20 +9,69 @@ class SAEvaluator:
     The fitness is the ZSL accuracy of an SAE model trained on a subset of semantic features.
     Maintains separate SAE instances for each fold (or single fold in non-CV mode).
     """
-    def __init__(self, folds, all_attributes, max_features=None, error_score=float('nan'), use_cache=True, awa=False):
+    def __init__(self, folds, all_attributes, max_features=None, error_score=float('nan'), use_cache=True, awa=False, dynamic_fold=False):
         self.folds = folds
         self.all_attributes = all_attributes
         self.error_score = error_score
         self.use_cache = use_cache
         self.max_features = max_features
         self.awa = awa
+        self.dynamic_fold = dynamic_fold # E
         
-        # Create one SAE model per fold
-        self.sae_models = [SAE() for _ in range(len(folds))]
+        # For dynamic fold mode, use only one fold at a time
+        if dynamic_fold:
+            self.current_fold_idx = 0
+            self.sae_models = [SAE()]  # Only one SAE model needed
+        else:
+            # Create one SAE model per fold
+            self.sae_models = [SAE() for _ in range(len(folds))]
         
         # Simple cache for evaluations
         if use_cache:
             self._evaluate_cached = lru_cache(maxsize=10000)(self._evaluate_individual)
+    
+    def set_current_fold(self, fold_idx):
+        """Set the current fold for dynamic training"""
+        if self.dynamic_fold:
+            self.current_fold_idx = fold_idx % len(self.folds)
+            # Clear cache when changing fold
+            if self.use_cache:
+                self._evaluate_cached.cache_clear()
+    
+    def evaluate_all_folds(self, individual):
+        """Evaluate individual on all folds and return mean accuracy"""
+        try:
+            mask = np.array(individual, dtype=bool)
+            num_selected = np.sum(mask)
+            if num_selected == 0 or (self.max_features is not None and num_selected > self.max_features):
+                return 0.0
+
+            fold_accuracies = []
+            for i, (train_dataset, val_dataset) in enumerate(self.folds):
+                # Select attributes based on the mask
+                selected_train_attributes = train_dataset.att[:, mask]
+                selected_all_attributes = self.all_attributes[:, mask]
+
+                # Train SAE on this fold
+                sae_model = SAE()
+                sae_model.fit(train_dataset.features, selected_train_attributes)
+
+                # Evaluate on validation fold
+                acc, _ = evaluate(
+                    model=sae_model,
+                    attributes=selected_all_attributes,
+                    eval_features=val_dataset.features,
+                    eval_classes=val_dataset.classes,
+                    eval_labels=val_dataset.labels,
+                    awa=self.awa
+                )
+                fold_accuracies.append(acc)
+            
+            return np.mean(fold_accuracies)
+            
+        except Exception as e:
+            print(f"Error during final evaluation: {e}")
+            return self.error_score
         
     def _evaluate_individual(self, individual_tuple):
         """
@@ -39,29 +88,49 @@ class SAEvaluator:
             if num_selected == 0 or (self.max_features is not None and num_selected > self.max_features):
                 return 0.0
 
-            # Evaluate on all folds (could be just one fold for non-CV)
-            fold_accuracies = []
-            for i, (train_dataset, val_dataset) in enumerate(self.folds):
-                # Select attributes based on the mask
+            if self.dynamic_fold:
+                # Use only the current fold
+                train_dataset, val_dataset = self.folds[self.current_fold_idx]
                 selected_train_attributes = train_dataset.att[:, mask]
                 selected_all_attributes = self.all_attributes[:, mask]
-
-                # Train SAE on this fold
-                self.sae_models[i].fit(train_dataset.features, selected_train_attributes)
-
+                
+                # Train SAE on current fold
+                self.sae_models[0].fit(train_dataset.features, selected_train_attributes)
+                
                 # Evaluate on validation fold
                 acc, _ = evaluate(
-                    model=self.sae_models[i],
+                    model=self.sae_models[0],
                     attributes=selected_all_attributes,
                     eval_features=val_dataset.features,
                     eval_classes=val_dataset.classes,
                     eval_labels=val_dataset.labels,
                     awa=self.awa
                 )
-                fold_accuracies.append(acc)
-            
-            # Return average accuracy across all folds
-            return np.mean(fold_accuracies)
+                return acc
+            else:
+                # Evaluate on all folds (standard CV or single fold)
+                fold_accuracies = []
+                for i, (train_dataset, val_dataset) in enumerate(self.folds):
+                    # Select attributes based on the mask
+                    selected_train_attributes = train_dataset.att[:, mask]
+                    selected_all_attributes = self.all_attributes[:, mask]
+
+                    # Train SAE on this fold
+                    self.sae_models[i].fit(train_dataset.features, selected_train_attributes)
+
+                    # Evaluate on validation fold
+                    acc, _ = evaluate(
+                        model=self.sae_models[i],
+                        attributes=selected_all_attributes,
+                        eval_features=val_dataset.features,
+                        eval_classes=val_dataset.classes,
+                        eval_labels=val_dataset.labels,
+                        awa=self.awa
+                    )
+                    fold_accuracies.append(acc)
+                
+                # Return average accuracy across all folds
+                return np.mean(fold_accuracies)
             
         except Exception as e:
             print(f"Error during evaluation: {e}")

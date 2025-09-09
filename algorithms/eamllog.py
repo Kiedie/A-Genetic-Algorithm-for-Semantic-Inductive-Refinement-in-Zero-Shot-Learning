@@ -6,7 +6,8 @@ from deap.algorithms import varOr
 
 def eaMuPlusLambdaWithLog(population, toolbox, mu, lambda_, cxpb, mutpb, ngen,
                    stats=None, halloffame=None, verbose=__debug__, log_dir=None, 
-                   test_evaluator=None):
+                   test_evaluator=None, evaluator=None, dynamic_train=False, 
+                   fold_change_frequency=10, num_folds=5):
     r"""This is the :math:`(\mu + \lambda)` evolutionary algorithm with built-in logging.
 
     :param population: A list of individuals.
@@ -66,6 +67,13 @@ def eaMuPlusLambdaWithLog(population, toolbox, mu, lambda_, cxpb, mutpb, ngen,
 
     # Begin the generational process
     for gen in range(1, ngen + 1):
+        # Dynamic fold change for dynamic training
+        if dynamic_train and evaluator and gen % fold_change_frequency == 0:
+            current_fold_idx = (gen // fold_change_frequency) % num_folds
+            evaluator.set_current_fold(current_fold_idx)
+            if verbose:
+                print(f"Gen {gen}: Switched to fold {current_fold_idx}/{num_folds-1}")
+        
         # Vary the population
         offspring = varOr(population, toolbox, lambda_, cxpb, mutpb)
 

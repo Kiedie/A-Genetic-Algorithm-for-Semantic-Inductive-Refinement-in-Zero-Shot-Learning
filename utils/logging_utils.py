@@ -49,7 +49,10 @@ def save_config(log_dir, args, dataset_info):
             "algorithm": args["algorithm"],
             "all_1": args["all_1"],
             "include_hais_solutions": args["include_hais_solutions"],
-            "n_jobs": args["n_jobs"]
+            "n_jobs": args["n_jobs"],
+            "dynamic_train": args["dynamic_train"],
+            "init-uniform": args["init_uniform"],
+            "fold_change_frequency": args["fold_change_frequency"]
         },
         "dataset_info": dataset_info
     }

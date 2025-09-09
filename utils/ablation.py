@@ -250,9 +250,9 @@ def visualize_frequency_distribution(frequency_stats, plots_dir):
     
     # 1. Frequency histogram
     axes[0,0].hist(frequencies, bins=range(n_runs+2), alpha=0.7, edgecolor='black', align='left')
-    axes[0,0].set_xlabel('Selection Frequency (out of 20 runs)')
-    axes[0,0].set_ylabel('Number of Attributes')
-    axes[0,0].set_title('Selection Frequency Distribution')
+    axes[0,0].set_xlabel('Selection Frequency', fontsize=16)
+    axes[0,0].set_ylabel('Number of Attributes',fontsize=16)
+    #axes[0,0].set_title('Selection Frequency Distribution')
     axes[0,0].set_xticks(range(0, n_runs+1, 2))  # Show every 2nd tick (0, 2, 4, 6, ...)
     axes[0,0].grid(True, alpha=0.3)
     axes[0,0].axvline(frequency_stats['mean_frequency'], color='red', linestyle='--', label=f'Mean: {frequency_stats["mean_frequency"]:.1f}')
@@ -1665,86 +1665,75 @@ def analyze_temporal_diversity_evolution(dataset_name, logs_path ,verbose = True
         print("⚠️  No run directories found")
         return None
     
-    # Initialize diversity matrix [n_runs, n_generations]
+    # Detect number of generations from first run
     n_runs = len(run_dirs)
-    n_generations = 300
+    n_generations = 0
+    if n_runs > 0:
+        first_gen_dir = run_dirs[0] / "generations"
+        if first_gen_dir.exists():
+            gen_files = sorted(list(first_gen_dir.glob("gen_*.json")))
+            n_generations = len(gen_files)
+    if n_generations == 0:
+        print("❌ No generation files found in first run.")
+        return None
+
     diversity_matrix = np.zeros((n_runs, n_generations))
-    
     successful_runs = 0
-    
+
     # Process each run
     for run_idx, run_dir in enumerate(run_dirs):
         print(f"   🔄 Processing run {run_idx + 1}/{n_runs}: {run_dir.name}")
-        
         generations_dir = run_dir / "generations"
         if not generations_dir.exists():
             print(f"     ⚠️  No generations directory found")
             continue
-        
+
         run_diversity = []
         successful_gens = 0
-        
+
         # Process each generation
         for gen_idx in range(n_generations):
             gen_file = generations_dir / f"gen_{gen_idx:03d}.json"
-            
             if not gen_file.exists():
-                # If generation file doesn't exist, use 0 diversity
                 run_diversity.append(0.0)
                 continue
-            
             try:
-                # Load generation data
                 with open(gen_file, 'r') as f:
                     generation_data = json.load(f)
-                
                 if not generation_data or len(generation_data) < 2:
                     run_diversity.append(0.0)
                     continue
-                
-                # Calculate diversity for this generation
                 n_individuals = len(generation_data)
                 total_distance = 0
                 pair_count = 0
-                
-                # Compare all pairs of individuals
                 for i in range(n_individuals):
                     for j in range(i + 1, n_individuals):
                         try:
                             mask_i = generation_data[i]['mask']
                             mask_j = generation_data[j]['mask']
-                            
-                            # Calculate Hamming distance
                             mask_i_array = np.array(mask_i)
                             mask_j_array = np.array(mask_j)
-                            
-                            # Hamming distance normalized by vector length
                             hamming_distance = np.sum(mask_i_array != mask_j_array) / len(mask_i_array)
-                            
                             total_distance += hamming_distance
                             pair_count += 1
                         except (KeyError, IndexError, TypeError):
                             continue
-                
-                # Average diversity for this generation
                 if pair_count > 0:
                     avg_diversity = total_distance / pair_count
                     successful_gens += 1
                 else:
                     avg_diversity = 0.0
-                
                 run_diversity.append(avg_diversity)
-                
             except (json.JSONDecodeError, FileNotFoundError, KeyError) as e:
                 run_diversity.append(0.0)
                 continue
-        
         # Store run diversity
+        # Si alguna run tiene menos generaciones, rellena con ceros
+        if len(run_diversity) < n_generations:
+            run_diversity += [0.0] * (n_generations - len(run_diversity))
         diversity_matrix[run_idx, :] = run_diversity
-        
-        if successful_gens > 50:  # At least 50 successful generations
+        if successful_gens > 50:
             successful_runs += 1
-        
         print(f"     ✅ Processed {successful_gens}/{n_generations} generations")
     
     print(f"   ✅ Successfully processed {successful_runs}/{n_runs} runs")
@@ -1759,6 +1748,7 @@ def analyze_temporal_diversity_evolution(dataset_name, logs_path ,verbose = True
     generation_q25 = np.percentile(diversity_matrix, 25, axis=0)
     generation_q75 = np.percentile(diversity_matrix, 75, axis=0)
     
+    """
     # 2. DETECCIÓN DE PUNTOS CRÍTICOS
     max_diversity_gens = []
     convergence_gens = []
@@ -1918,7 +1908,7 @@ def analyze_temporal_diversity_evolution(dataset_name, logs_path ,verbose = True
         recommendation = "Consider increasing selection pressure for better convergence"
     else:
         recommendation = "Good balance between exploration and exploitation"
-    
+    """
     results = {
         # Datos base
         'diversity_matrix': diversity_matrix,
@@ -1928,55 +1918,56 @@ def analyze_temporal_diversity_evolution(dataset_name, logs_path ,verbose = True
         'generation_q75': generation_q75,
         
         # Puntos críticos
-        'max_diversity_gens': max_diversity_gens,
-        'convergence_gens': convergence_gens,
-        'convergence_velocities': convergence_velocities,
-        'avg_convergence_gen': avg_convergence_gen,
-        'convergence_speed': convergence_speed,
-        
-        # Análisis de fases
-        'phase_analysis': phase_analysis,
-        
-        # Clustering
-        'execution_clusters': execution_clusters,
-        'cluster_labels': cluster_labels,
-        'n_clusters': len(execution_clusters),
-        
-        # Correlaciones
-        'initial_final_corr': initial_final_corr,
-        'initial_final_p': initial_final_p,
-        
-        # Métricas resumen
-        'avg_initial_diversity': avg_initial_diversity,
-        'avg_final_diversity': avg_final_diversity,
-        'diversity_loss_percent': diversity_loss,
-        'diversity_pattern': diversity_pattern,
-        
-        # Interpretación
-        'interpretation': interpretation,
-        'recommendation': recommendation,
+        #'max_diversity_gens': max_diversity_gens,
+        #'convergence_gens': convergence_gens,
+        #'convergence_velocities': convergence_velocities,
+        #'avg_convergence_gen': avg_convergence_gen,
+        #'convergence_speed': convergence_speed,
+        #
+        ## Análisis de fases
+        #'phase_analysis': phase_analysis,
+        #
+        ## Clustering
+        #'execution_clusters': execution_clusters,
+        #'cluster_labels': cluster_labels,
+        #'n_clusters': len(execution_clusters),
+        #
+        ## Correlaciones
+        #'initial_final_corr': initial_final_corr,
+        #'initial_final_p': initial_final_p,
+        #
+        ## Métricas resumen
+        #'avg_initial_diversity': avg_initial_diversity,
+        #'avg_final_diversity': avg_final_diversity,
+        #'diversity_loss_percent': diversity_loss,
+        #'diversity_pattern': diversity_pattern,
+        #
+        ## Interpretación
+        #'interpretation': interpretation,
+        #'recommendation': recommendation,
         
         # Metadata
         'n_runs': n_runs,
         'successful_runs': successful_runs,
         'n_generations': n_generations,
-        'convergence_threshold': convergence_threshold
+        #'convergence_threshold': convergence_threshold
     }
     
     if verbose:
         print(f"✅ Level 3 analysis completed:")
         print(f"   - Successful runs analyzed: {successful_runs}/{n_runs}")
-        print(f"   - Average initial diversity: {avg_initial_diversity:.4f}")
-        print(f"   - Average final diversity: {avg_final_diversity:.4f}")
-        print(f"   - Average convergence generation: {avg_convergence_gen:.1f}")
-        print(f"   - Diversity loss: {diversity_loss:.1f}%")
-        print(f"   - Convergence pattern: {convergence_speed}")
-        print(f"   - Found {len(execution_clusters)} execution clusters")
+        #print(f"   - Average initial diversity: {avg_initial_diversity:.4f}")
+        #print(f"   - Average final diversity: {avg_final_diversity:.4f}")
+        #print(f"   - Average convergence generation: {avg_convergence_gen:.1f}")
+        #print(f"   - Diversity loss: {diversity_loss:.1f}%")
+        #print(f"   - Convergence pattern: {convergence_speed}")
+        #print(f"   - Found {len(execution_clusters)} execution clusters")
     
     return results
 
 
-def generate_simplified_plots(output_analyze_temporal_diversity_evolution_function, plots_dir, dataset_name):
+def generate_simplified_plots(output_analyze_temporal_diversity_evolution_function, plots_dir, 
+                              dataset_name):
     """
     Genera solo el mapa de calor y la gráfica de evolución de diversidad
     a partir de los resultados de analyze_temporal_diversity_evolution
@@ -1991,7 +1982,9 @@ def generate_simplified_plots(output_analyze_temporal_diversity_evolution_functi
     
     # Extraer datos de diversidad temporal
     diversity_matrix = nivel3_results['diversity_matrix']
+    n_gens      = len(diversity_matrix[0])
     generations = np.arange(len(diversity_matrix[0]))
+    
     
     print(f"📊 Matriz de diversidad: {diversity_matrix.shape} (runs x generaciones)")
     
@@ -2011,7 +2004,7 @@ def generate_simplified_plots(output_analyze_temporal_diversity_evolution_functi
     
     # Guardar heatmap
     heatmap_path = plots_dir / "diversity_evolution_heatmap.png"
-    plt.savefig(heatmap_path, dpi=300, bbox_inches='tight')
+    plt.savefig(heatmap_path, dpi=n_gens, bbox_inches='tight')
     plt.show()
     print(f"   ✅ Heatmap guardado: {heatmap_path}")
     
@@ -2055,7 +2048,7 @@ def generate_simplified_plots(output_analyze_temporal_diversity_evolution_functi
     
     # Guardar gráfica de evolución
     evolution_path = plots_dir / "diversity_evolution_across_runs.png"
-    plt.savefig(evolution_path, dpi=300, bbox_inches='tight')
+    plt.savefig(evolution_path, dpi=n_gens, bbox_inches='tight')
     plt.show()
     print(f"   ✅ Evolución guardada: {evolution_path}")
     

@@ -42,7 +42,7 @@ class SAE(BaseEstimator, TransformerMixin):
         """Compute projection matrix using Sylvester equation."""
         if not np.array_equal(X, self.X):
             # Note: Input features changed, recomputing projection matrix
-            warnings.warn("SAE: Input features have changed. Recomputing projection matrix.")
+            # Suppressed warning for cleaner output during GA evolution
             self.X = X.copy()
             self.X_T = self.X.T
             B = self.lambda_reg * np.dot(self.X_T, self.X)
