@@ -10,6 +10,7 @@ import csv
 from copy import deepcopy
 import argparse
 import glob
+import time
 
 from deap import base, creator, tools, algorithms
 from deap.algorithms import varOr
@@ -259,6 +260,9 @@ if __name__ == '__main__':
         dynamic_fold=args.dynamic_train
     )
     
+    # Set log directory for evaluation counter
+    evaluator.set_log_dir(log_dir)
+    
     test_evaluator = None
     if args.test_eval:
         # Create test evaluator if test evaluation is enabled
@@ -504,8 +508,12 @@ if __name__ == '__main__':
     save_final_results(log_dir, best_individual, logbook, pop)
     write_statistics_csv(log_dir, stats_history)
     
+    # Save evaluation count
+    evaluator.save_evaluation_count()
+    
     if args.verbose:
         print(f"\nComplete log saved to: {log_dir}")
+        print(f"Total evaluations performed: {evaluator.evaluation_count}")
     
     # Add visualization generation
     try:

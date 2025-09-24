@@ -1,4 +1,5 @@
 import numpy as np
+import json
 from functools import lru_cache
 from models.sae import SAE
 from metrics.sae_eval import evaluate
@@ -18,6 +19,10 @@ class SAEvaluator:
         self.awa = awa
         self.dynamic_fold = dynamic_fold # E
         
+        # Contador de evaluaciones
+        self.evaluation_count = 0
+        self.log_dir = None  # Se establecerá desde el exterior
+        
         # For dynamic fold mode, use only one fold at a time
         if dynamic_fold:
             self.current_fold_idx = 0
@@ -29,6 +34,23 @@ class SAEvaluator:
         # Simple cache for evaluations
         if use_cache:
             self._evaluate_cached = lru_cache(maxsize=10000)(self._evaluate_individual)
+    
+    def set_log_dir(self, log_dir):
+        """Set the log directory to save evaluation count"""
+        self.log_dir = log_dir
+    
+    def save_evaluation_count(self):
+        """Save the evaluation count to a JSON file"""
+        if self.log_dir:
+            eval_data = {
+                "total_evaluations": self.evaluation_count,
+                "cache_enabled": self.use_cache,
+                "cache_info": self._evaluate_cached.cache_info()._asdict() if self.use_cache else None
+            }
+            
+            eval_file = self.log_dir / "num_evals.json"
+            with open(eval_file, 'w') as f:
+                json.dump(eval_data, f, indent=2)
     
     def set_current_fold(self, fold_idx):
         """Set the current fold for dynamic training"""
@@ -141,6 +163,9 @@ class SAEvaluator:
         Calculates the fitness score for a given individual (feature mask).
         Handles caching if enabled.
         """
+        # Incrementar contador antes de la evaluación
+        self.evaluation_count += 1
+        
         # Convert individual to tuple for hashability
         individual_tuple = tuple(individual)
         
