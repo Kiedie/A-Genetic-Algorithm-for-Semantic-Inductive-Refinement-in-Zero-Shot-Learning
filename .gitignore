@@ -50,6 +50,8 @@ Thumbs.db
 
 # Jupyter Notebooks
 .ipynb_checkpoints
+*.ipynb
+*.json 
 
 # Environments
 envs/
@@ -57,3 +59,4 @@ envs/
 exe.sh
 run_ga_experiments.sh
 semillas.csv
+*.csv
