@@ -2,156 +2,124 @@
 
 ## GA-DEAP: Genetic Algorithm for Feature Selection in Zero-Shot Learning
 
-This repository contains an implementation of a genetic algorithm for feature selection in Semantic Autoencoders (SAE) for zero-shot learning. The main script `ga_deap.py` leverages the DEAP (Distributed Evolutionary Algorithms in Python) framework to evolve optimal subsets of semantic attributes that improve classification performance.
+This repository implements a genetic algorithm for feature selection in Semantic Autoencoders (SAE) for zero-shot learning. The algorithm uses DEAP (Distributed Evolutionary Algorithms in Python) to evolve optimal subsets of semantic attributes that improve classification performance on unseen classes.
 
-## Overview
+## How it Works
 
-The `ga_deap.py` script implements a genetic algorithm approach to select the most informative semantic attributes for zero-shot learning tasks. It optimizes the subset of attributes used by a Semantic Autoencoder model, which learns a projection from visual feature space to semantic space. By selecting the most discriminative attributes, the model can achieve better generalization to unseen classes.
+The genetic algorithm operates on binary chromosomes where each bit represents whether a semantic attribute is selected. It optimizes the subset of attributes used by a Semantic Autoencoder model, which learns projections from visual feature space to semantic space for better zero-shot generalization.
 
-## Genetic Algorithm Implementation
+## Supported Datasets
 
-### DEAP Framework
+- **CUB**: Caltech-UCSD Birds-200-2011 (fine-grained bird species)
+- **AWA2**: Animals with Attributes 2
+- **SUN**: SUN Attribute Database  
+- **aPY**: Attribute Pascal and Yahoo
+- **FLO**: Flowers
 
-The implementation uses DEAP, a robust framework for evolutionary computation. The genetic algorithm operates on binary chromosomes where:
-- Each gene (bit) represents whether a specific semantic attribute is selected (1) or not (0)
-- The fitness function evaluates the zero-shot learning accuracy on validation data
-- Selection uses tournament selection to choose individuals for reproduction
-- Crossover combines parent chromosomes with uniform crossover
-- Mutation randomly flips bits with a probability of 1/L per bit (where L is chromosome length)
+## Usage
 
-### Evolutionary Algorithms
+### Basic Execution
 
-The script supports two primary evolutionary algorithms:
+Run the genetic algorithm with default parameters:
+```bash
+python ga_deap.py --dataset CUB
+```
 
-1. **eaMuPlusLambda** (μ+λ): 
-   - Creates λ offspring from μ parents
-   - Selects the next generation from both parents and offspring (μ+λ)
-   - Implements elitism naturally as the best individuals are always preserved
-   - Better suited for maintaining diversity and finding global optima
-   - Our implementation includes built-in logging via `eaMuPlusLambdaWithLog`
+### Key Hyperparameters
 
-2. **eaSimple**:
-   - Standard generational replacement
-   - Creates a new population of the same size in each generation
-   - Simpler implementation with fewer parameters
-   - May converge more quickly but potentially to local optima
-
-### Feature Selection Process
-
-The genetic algorithm:
-1. Initializes a population of random binary feature masks
-2. Evaluates each individual by training an SAE with the selected features
-3. Selects individuals for reproduction based on fitness (accuracy)
-4. Creates new individuals through crossover and mutation
-5. Repeats for a specified number of generations
-6. Returns the best-performing feature subset
-
-## SAE Model
-
-The Semantic Autoencoder (SAE) learns a projection from visual feature space to semantic attribute space. This enables zero-shot learning by:
-1. Projecting visual features of unseen classes to semantic space
-2. Finding the nearest semantic prototype (class description) in that space
-
-The `SAEvaluator` class handles:
-- Training the SAE model with selected features
-- Cross-validation to prevent overfitting
-- Computing the fitness score based on classification accuracy
-
-## Command Line Arguments
-
-The script supports numerous configuration options via command line arguments, organized into several groups:
-
-### Dataset Parameters
-- `--dataset`: Dataset name (default: CUB)
-- `--preprocessing`: Apply preprocessing to features
-- `--orig-attribute`: Use original attributes
-- `--scaler-str`: Scaler to use (default: StandardScaler)
-
-### Genetic Algorithm Parameters
+#### Genetic Algorithm Parameters
 - `--population-size`: Population size (default: 50)
 - `--generations`: Number of generations (default: 100)
 - `--crossover-probability`: Crossover probability (default: 0.2)
 - `--mutation-probability`: Mutation probability (default: 0.8)
 - `--tournament-size`: Tournament selection size (default: 3)
-- `--elitism`: Use elitism
-- `--max-features`: Maximum number of features to select
-- `--algorithm`: GA algorithm to use ('eaMuPlusLambda' or 'eaSimple')
+- `--seed`: Random seed for reproducibility (default: 42)
+- `--algorithm`: GA algorithm ('eaMuPlusLambda' or 'eaSimple')
 
-### Cross-validation Parameters
-- `--cv`: Use cross-validation
-- `--n-splits`: Number of cross-validation folds (default: 5)
+#### Dataset Parameters
+- `--dataset`: Dataset name (CUB, AWA2, SUN, aPY, FLO)
+- `--preprocessing`: Apply preprocessing to features
+- `--scaler-str`: Scaler to use (default: StandardScaler)
 
-### Execution Parameters
+#### Execution Parameters
 - `--n-jobs`: Number of parallel jobs (-1 for all cores)
-- `--seed`: Random seed (default: 42)
-- `--use-cache`: Cache evaluation results
+- `--cv`: Use cross-validation
+- `--n-splits`: Number of CV folds (default: 5)
 - `--verbose`: Print verbose output
-- `--log-path`: Path for saving logs
-- `--continue-from`: Path to a previous run to continue from
 
-### Test Evaluation Parameters
-- `--test-eval`: Periodically evaluate on test data
-- `--test-frequency`: Test evaluation frequency (every N generations)
+### Test Evaluation
+
+Enable periodic test evaluation during evolution:
+```bash
+python ga_deap.py --dataset CUB --test-eval --test-frequency 10
+```
+
+Test evaluation parameters:
+- `--test-eval`: Enable periodic test evaluation
+- `--test-frequency`: Evaluate every N generations (default: 10)
 - `--boundary`: Use boundary-based evaluation
-- `--epsilon`: Epsilon for boundary calculation
-- `--hitk`: Top-k accuracy to compute
+- `--hitk`: Compute top-k accuracy
 
-## Expected Data Structure
+### Evaluation Metrics
 
-**TO DO**
-
-### Data Components
-
-1. **Visual Features**: High-dimensional representations extracted from images using pre-trained deep neural networks (e.g., ResNet)
-
-2. **Class Attributes**: Semantic descriptions of classes as attribute vectors
-   - Binary (0/1) or continuous values indicating presence/strength of attributes
-   - Same dimensionality for all classes, seen and unseen
-
-3. **Data Splits**:
-   - **Train**: Features and attributes from seen classes for training
-   - **Validation**: Features from seen classes for validation
-   - **Test Seen**: Features from seen classes for testing
-   - **Test Unseen**: Features from unseen classes for zero-shot evaluation
-
-### Supported Datasets
-
-The script is designed to work with standard ZSL datasets like:
-- **CUB**: Caltech-UCSD Birds-200-2011 (fine-grained bird species)
-- **AWA2**: Animals with Attributes 2
-- **SUN**: SUN Attribute Database
-- **aPY**: Attribute Pascal and Yahoo
-
-## Logging and Visualization
-
-The script includes comprehensive logging functionality:
-- Saves configuration, populations, and statistics for each generation
-- Records best individuals and their performance
-- Creates visualizations of the evolutionary process
-- Enables continuation of previous runs
-- Saves test performance metrics
-
-## Testing and Evaluation
-
-When enabled, the script can periodically evaluate models on test data:
-- **Seen Classes**: Standard accuracy on classes used in training
-- **Unseen Classes**: Zero-shot accuracy on novel classes
+- **Seen Classes**: Standard accuracy on training classes
+- **Unseen Classes**: Zero-shot accuracy on novel classes  
 - **Harmonic Mean**: Balanced metric between seen and unseen accuracy
-- **Boundary-based Evaluation**: Optional method to improve generalization
 
-## Example Usage
+## Example Commands
 
-Basic usage:
+### Basic Experiment
 ```bash
 python ga_deap.py --dataset CUB --generations 100 --population-size 50 --test-eval
 ```
 
-With cross-validation:
+### With Cross-Validation
 ```bash
 python ga_deap.py --dataset AWA2 --cv --n-splits 5 --n-jobs -1
 ```
 
-Continue from previous run:
+### Full Configuration Example
+```bash
+python ga_deap.py \
+    --dataset CUB \
+    --generations 200 \
+    --population-size 100 \
+    --crossover-probability 0.3 \
+    --mutation-probability 0.7 \
+    --seed 42 \
+    --test-eval \
+    --test-frequency 20 \
+    --cv \
+    --n-splits 5 \
+    --n-jobs -1 \
+    --verbose
+```
+
+### Continue from Previous Run
 ```bash
 python ga_deap.py --continue-from ./logs/ga_run_2023-08-01_12-34-56
 ```
+
+## Reproducible Seeds
+
+For reproducible experiments, use these seeds (20 different seeds for statistical significance):
+
+```bash
+SEEDS=(6139 9401 9012 5278 3064 8888 7815 1593 3562 5678 4680 7891 2856 2351 2024 3491 2348 4782 2468 8719)
+
+# Run experiments with different seeds
+for seed in "${SEEDS[@]}"; do
+    python ga_deap.py --dataset CUB --seed $seed --test-eval
+done
+```
+
+## Logging
+
+The script automatically saves:
+- Configuration parameters
+- Population evolution statistics  
+- Best individuals per generation
+- Test evaluation results
+- Visualizations of the evolutionary process
+
+Logs are saved in `./logs/` directory with timestamp-based naming.
