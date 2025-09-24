@@ -56,7 +56,12 @@ Thumbs.db
 # Environments
 envs/
 *.sh
+
+# Specific files
 exe.sh
 run_ga_experiments.sh
 semillas.csv
 *.csv
+models/SAE_old.py
+info.md
+plotear.py 
