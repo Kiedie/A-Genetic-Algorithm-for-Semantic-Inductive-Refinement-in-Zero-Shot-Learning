@@ -61,10 +61,8 @@ Test evaluation parameters:
 - `--hitk`: Compute top-k accuracy
 
 ### Evaluation Metrics
-
-- **Seen Classes**: Standard accuracy on training classes
 - **Unseen Classes**: Zero-shot accuracy on novel classes  
-- **Harmonic Mean**: Balanced metric between seen and unseen accuracy
+
 
 ## Example Commands
 
@@ -102,7 +100,7 @@ python ga_deap.py --continue-from ./logs/ga_run_2023-08-01_12-34-56
 
 ## Reproducible Seeds
 
-For reproducible experiments, use these seeds (20 different seeds for statistical significance):
+For reproducible experiments, use these seeds (20 different seeds for statistical significance). Example:
 
 ```bash
 SEEDS=(6139 9401 9012 5278 3064 8888 7815 1593 3562 5678 4680 7891 2856 2351 2024 3491 2348 4782 2468 8719)
